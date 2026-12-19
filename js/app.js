@@ -243,14 +243,20 @@ const pointerController = attachGridPointerController({
     }
     renderHeader(dom, state);
   },
-  onStrokeMove(index) {
+  onStrokeMove(indices) {
     if (!state.isDrawing || !state.currentStroke) return;
     // Use the tool/color locked when this stroke began so mid-drag changes cannot mix operations
     const targetColor = getTargetColor(state.currentStroke.tool, state.currentStroke.color);
-    const step = applyCellToStroke(state.board, state.currentStroke, index, targetColor);
-    if (step.changed) {
+    let anyChanged = false;
+    for (const index of indices) {
+      const step = applyCellToStroke(state.board, state.currentStroke, index, targetColor);
+      if (step.changed) {
+        renderCell(cells, index, step.color);
+        anyChanged = true;
+      }
+    }
+    if (anyChanged) {
       state.saveStatus = "unsaved";
-      renderCell(cells, index, step.color);
       renderHeader(dom, state);
     }
   },

@@ -6,6 +6,18 @@
  */
 
 import { getLineIndices } from "./painting.js";
+import { GRID_SIZE } from "./state.js";
+
+// Cap interpolation distance so nearby flicks and brief edge re-entries stay continuous
+// without drawing a wild chord if the pointer loops outside and re-enters far away.
+const MAX_INTERP_CELL_DISTANCE = 6;
+
+function isWithinInterpRange(fromIndex, toIndex) {
+  if (fromIndex === null || fromIndex === toIndex) return false;
+  const dx = Math.abs((toIndex % GRID_SIZE) - (fromIndex % GRID_SIZE));
+  const dy = Math.abs(Math.floor(toIndex / GRID_SIZE) - Math.floor(fromIndex / GRID_SIZE));
+  return Math.max(dx, dy) <= MAX_INTERP_CELL_DISTANCE;
+}
 
 function getCellIndex(element, gridElement) {
   const cell = element?.closest?.(".pixel-cell");
@@ -73,6 +85,12 @@ export function attachGridPointerController({
 
     if (event.pointerId !== activePointerId) return;
 
+    // Recover immediately if a mouse pointerup was missed outside the window
+    if (event.pointerType === "mouse" && (event.buttons & 1) === 0) {
+      finishActiveStroke();
+      return;
+    }
+
     if (!canEdit()) {
       finishActiveStroke();
       return;
@@ -80,17 +98,16 @@ export function attachGridPointerController({
 
     onHoverCell(idx);
     if (idx === null) {
-      // Break interpolation segment while outside the grid so re-entering doesn't draw a stray chord
-      lastCellIndex = null;
+      // Preserve lastCellIndex while the same pointer stays held so re-entry can resume
       return;
     }
 
     if (idx === lastCellIndex) return;
 
-    const line = getLineIndices(lastCellIndex, idx);
-    for (const cellIdx of line) {
-      onStrokeMove(cellIdx);
-    }
+    const line = isWithinInterpRange(lastCellIndex, idx)
+      ? getLineIndices(lastCellIndex, idx)
+      : [idx];
+    onStrokeMove(line);
     lastCellIndex = idx;
   }
 
