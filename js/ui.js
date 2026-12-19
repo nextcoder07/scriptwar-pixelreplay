@@ -24,6 +24,7 @@ export function createDomRefs() {
     statusPill: document.getElementById("status-pill"),
     statusText: document.getElementById("status-text"),
     paintedCount: document.getElementById("painted-count"),
+    saveStatus: document.getElementById("save-status"),
     btnExport: document.getElementById("btn-export"),
     storageWarning: document.getElementById("storage-warning"),
     storageWarningText: document.getElementById("storage-warning-text"),
@@ -36,6 +37,7 @@ export function createDomRefs() {
     toggleGridlines: document.getElementById("toggle-gridlines"),
 
     gridElement: document.getElementById("pixel-grid"),
+    activeToolBadge: document.getElementById("active-tool-badge"),
     hoverCoords: document.getElementById("hover-coords"),
     replayLockChip: document.getElementById("replay-lock-chip"),
 
@@ -91,6 +93,16 @@ export function renderHeader(dom, state) {
   dom.paintedCount.textContent = `${painted} / 256 PX`;
   dom.btnExport.disabled = state.isReplaying;
 
+  const saveLabels = {
+    saved: { text: "SAVED", cls: "tag tag-lime" },
+    unsaved: { text: "UNSAVED", cls: "tag tag-yellow" },
+    error: { text: "SAVE ERR", cls: "tag tag-danger" },
+    session: { text: "SESSION ONLY", cls: "tag tag-yellow" }
+  };
+  const saveMeta = saveLabels[state.saveStatus] || saveLabels.saved;
+  dom.saveStatus.textContent = saveMeta.text;
+  dom.saveStatus.className = saveMeta.cls;
+
   if (!state.storageAvailable || state.storageError) {
     dom.storageWarning.hidden = false;
     dom.storageWarningText.textContent =
@@ -118,6 +130,9 @@ export function renderToolsAndPalette(dom, swatchButtons, state) {
   dom.customColorInput.value = state.activeColor;
   dom.customColorInput.disabled = locked;
   dom.activeColorHex.textContent = state.activeColor.toUpperCase();
+
+  const toolLabels = { brush: "BRUSH", eraser: "ERASER", fill: "FLOOD FILL" };
+  dom.activeToolBadge.textContent = `TOOL: ${toolLabels[state.activeTool] || "BRUSH"}`;
 
   dom.toggleGridlines.checked = state.showGridlines;
   dom.gridElement.classList.toggle("show-gridlines", state.showGridlines);

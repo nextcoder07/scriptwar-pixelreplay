@@ -51,6 +51,7 @@ export const state = {
 
   storageAvailable: true,
   storageError: null,
+  saveStatus: "saved", // "saved" | "unsaved" | "error" | "session"
 
   status: "idle", // idle | drawing | replaying | error
   feedback: {

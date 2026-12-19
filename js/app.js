@@ -50,13 +50,21 @@ const swatchButtons = buildPaletteSwatches(dom);
 const cells = buildGrid(dom.gridElement);
 
 function persist() {
-  if (!state.storageAvailable) return;
+  if (!state.storageAvailable) {
+    state.saveStatus = "session";
+    renderHeader(dom, state);
+    return;
+  }
   const res = saveStudioState(state);
   if (!res.ok) {
+    state.saveStatus = "error";
     state.storageError = `Auto-save failed: ${res.error}`;
     renderHeader(dom, state);
-  } else if (state.storageError?.startsWith("Auto-save failed")) {
-    state.storageError = null;
+  } else {
+    state.saveStatus = "saved";
+    if (state.storageError?.startsWith("Auto-save failed")) {
+      state.storageError = null;
+    }
     renderHeader(dom, state);
   }
 }
@@ -243,6 +251,7 @@ const pointerController = attachGridPointerController({
 
     const step = applyCellToStroke(state.board, state.currentStroke, index, targetColor);
     if (step.changed) {
+      state.saveStatus = "unsaved";
       renderCell(cells, index, step.color);
     }
     renderHeader(dom, state);
@@ -252,6 +261,7 @@ const pointerController = attachGridPointerController({
     const targetColor = getTargetColor(state.activeTool, state.activeColor);
     const step = applyCellToStroke(state.board, state.currentStroke, index, targetColor);
     if (step.changed) {
+      state.saveStatus = "unsaved";
       renderCell(cells, index, step.color);
       renderHeader(dom, state);
     }
@@ -386,9 +396,11 @@ function init() {
   state.storageAvailable = isStorageAvailable();
 
   if (!state.storageAvailable) {
+    state.saveStatus = "session";
     state.storageError =
       "localStorage is unavailable in this browser context. Artwork will persist only for this session.";
   } else {
+    state.saveStatus = "saved";
     const loaded = loadStudioState();
     if (!loaded.ok) {
       state.storageError = loaded.error;

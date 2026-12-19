@@ -38,7 +38,11 @@ export function attachGridPointerController({
   let activePointerId = null;
 
   function handlePointerDown(event) {
-    // Only primary mouse button or touch/pen contact
+    // Only primary mouse button or touch/pen contact; ignore secondary pointers mid-stroke
+    if (activePointerId !== null) {
+      return;
+    }
+
     if (event.button !== 0 && event.pointerType === "mouse") {
       return;
     }
