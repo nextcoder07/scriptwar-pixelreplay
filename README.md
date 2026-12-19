@@ -1,0 +1,362 @@
+<div align="center">
+
+# PixelReplay — 16×16 Pixel Art Studio
+
+### *Draw. Reverse. Replay.*
+
+A zero-dependency DOM-grid pixel art studio built with pure Vanilla HTML5, CSS3, and ES6+ JavaScript — featuring click-and-drag painting, branching Undo/Redo history, and cancellable Time-Lapse Replay.
+
+<p>
+  <kbd>TASK_02 · EASY</kbd>
+  &nbsp;
+  <kbd>100 POINTS</kbd>
+  &nbsp;
+  <kbd>VANILLA JS</kbd>
+  &nbsp;
+  <kbd>DOM CSS GRID</kbd>
+  &nbsp;
+  <kbd>ZERO DEPENDENCIES</kbd>
+</p>
+
+<br>
+
+**[Overview](#overview)** &nbsp;·&nbsp;
+**[Features](#features)** &nbsp;·&nbsp;
+**[Architecture](#architecture--data-flow)** &nbsp;·&nbsp;
+**[History & Replay](#history--replay-engine)** &nbsp;·&nbsp;
+**[Run Locally](#run-locally--testing)** &nbsp;·&nbsp;
+**[Technical Q&A](#technical-qa)**
+
+</div>
+
+---
+
+## Overview
+
+**PixelReplay** renders an interactive **16×16 pixel board** using **256 pure DOM `<div>` cells** laid out with CSS Grid (`grid-template-columns: repeat(16, 1fr)`) — no HTML5 Canvas editor, no UI frameworks, and no external drawing libraries.
+
+The DOM is strictly a visual projection of a single authoritative JavaScript state array: `state.board = Array(256).fill(null)`. Pointer interaction uses **event delegation** on the parent grid container and global window listeners so releasing the pointer outside the grid always ends a stroke cleanly.
+
+---
+
+## Features
+
+<table>
+  <thead>
+    <tr>
+      <th>Feature</th>
+      <th>Tier</th>
+      <th>What It Does</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><b>16×16 Pure DOM Grid</b></td>
+      <td><code>CORE</code></td>
+      <td>256 data-attributed cells inside CSS Grid with event delegation (zero per-cell listeners) and optional gridline toggle.</td>
+    </tr>
+    <tr>
+      <td><b>Click &amp; Drag Painting</b></td>
+      <td><code>CORE</code></td>
+      <td>Smooth Pointer Events painting (mouse &amp; touch fallback via <code>elementFromPoint</code>) with clean release handling outside the grid.</td>
+    </tr>
+    <tr>
+      <td><b>Palette, Picker &amp; Eraser</b></td>
+      <td><code>CORE</code></td>
+      <td>12 preset color swatches, native <code>&lt;input type="color"&gt;</code> custom picker, Eraser tool, and keyboard shortcuts (<code>B</code>, <code>E</code>, <code>G</code>).</td>
+    </tr>
+    <tr>
+      <td><b>Branching Undo / Redo</b></td>
+      <td><code>CORE</code></td>
+      <td>Groups an entire drag stroke into 1 transaction, supports <code>Ctrl+Z</code> / <code>Ctrl+Y</code> (<code>Cmd+Shift+Z</code>), and discards the abandoned Redo branch on any new edit.</td>
+    </tr>
+    <tr>
+      <td><b>Time-Lapse Replay</b></td>
+      <td><code>CORE</code></td>
+      <td>Replays the active chronological timeline from a blank visual board at <b>1×</b>, <b>2×</b>, or <b>4×</b> speed (changeable live) with editing locked during playback.</td>
+    </tr>
+    <tr>
+      <td><b>Clear Board &amp; Persistence</b></td>
+      <td><code>CORE</code></td>
+      <td>Auto-saves board, Undo/Redo stacks, synchronized <code>replayLog</code>, and settings to <code>localStorage</code> with schema validation.</td>
+    </tr>
+    <tr>
+      <td><b>Flood Fill (Paint Bucket)</b></td>
+      <td><code>OPTIONAL</code></td>
+      <td>4-connected iterative BFS fill committed as a single undoable, redoable, and replayable transaction.</td>
+    </tr>
+    <tr>
+      <td><b>Export to PNG</b></td>
+      <td><code>OPTIONAL</code></td>
+      <td>Downloads a crisp 512×512 PNG snapshot using an offscreen <code>&lt;canvas&gt;</code> only when clicked (editing stays 100% DOM).</td>
+    </tr>
+  </tbody>
+</table>
+
+---
+
+## Architecture & Data Flow
+
+```mermaid
+flowchart LR
+  P["Pointer Events<br/>(Event Delegation on #pixel-grid)"] --> S["Active Stroke<br/>(Map: index → before/after)"]
+  S -- "pointerup / cancel / blur" --> F["finalizeStroke()<br/>Filters no-ops (before === after)"]
+  F --> H["recordTransaction()"]
+  H --> U["undoStack.push(tx)"]
+  H --> R["redoStack = []"]
+  H --> L["replayLog.push(tx)"]
+  L --> RP["createReplayController()<br/>1× / 2× / 4× + sessionToken"]
+  U & R & L --> ST[("localStorage<br/>pixel-replay-studio-v1")]
+```
+
+---
+
+## History & Replay Engine
+
+### Transaction Data Shape
+
+Every completed brush drag, eraser drag, or flood fill is stored as one transaction:
+
+```js
+{
+  id: "stroke-m1abc2-1",
+  type: "stroke",       // "stroke" | "fill"
+  tool: "brush",        // "brush" | "eraser" | "fill"
+  color: "#ff4b2b",     // null when tool === "eraser"
+  changes: [
+    { index: 10, before: null,      after: "#ff4b2b" },
+    { index: 11, before: null,      after: "#ff4b2b" },
+    { index: 12, before: "#0000ff", after: "#ff4b2b" }
+  ]
+}
+```
+
+### Synchronization Rules
+
+| Action | `undoStack` | `redoStack` | `replayLog` | `state.board` |
+| :--- | :--- | :--- | :--- | :--- |
+| New stroke / fill | `push(tx)` | Cleared (`[]`) | `push(tx)` | Updated with `after` |
+| Undo (`Ctrl+Z`) | `pop() → tx` | `push(tx)` | `pop()` | Restored to `before` |
+| Redo (`Ctrl+Y`) | `push(tx)` | `pop() → tx` | `push(tx)` | Reapplied to `after` |
+| Replay | Unchanged | Unchanged | Read-only snapshot | Unchanged (visual grid only) |
+| Clear Board | `[]` | `[]` | `[]` | Reset to 256 `null`s |
+
+### Replay Speeds & Cancellation
+- **Stroke cells:** `140 ms / speed` (`140 ms` at `1×`, `70 ms` at `2×`, `35 ms` at `4×`).
+- **Flood-fill bursts:** `240 ms / speed` (rendered as one clean burst step).
+- **Cancellation safety:** Every `start()` and `stop()` increments a monotonic `sessionToken` and clears the active `timerId`. Pending callbacks immediately bail out if `activeToken !== sessionToken || !state.isReplaying`, guaranteeing zero stale draws.
+
+---
+
+## Tech Stack & Project Structure
+
+| Layer | Technology |
+| :--- | :--- |
+| Markup | Semantic HTML5 (`<header>`, `<main>`, `<aside>`, `<section>`, `<output>`, `<footer>`) |
+| Styling | Pure CSS3 (CSS Grid `repeat(16, 1fr)`, custom properties, responsive breakpoints, `user-select: none`) |
+| Logic | Vanilla ES6+ native modules (`<script type="module">`) |
+| Interaction | Pointer Events + DOM event delegation + global `window` release safety |
+| Persistence | Web Storage API (`localStorage`) with schema validation |
+| Dependencies | **None** — zero frameworks, UI kits, or external CDNs |
+
+```text
+scriptwar-pixelreplay/
+├── index.html          # Semantic layout, toolbar, 16×16 grid container, history & replay panels
+├── css/
+│   └── style.css       # Neo-Brutalist tokens, 16×16 checkerboard grid & responsive breakpoints
+├── js/
+│   ├── app.js          # App bootstrap, event wiring, shortcuts & persistence coordination
+│   ├── state.js        # Single authoritative state object, palette & helper utilities
+│   ├── grid.js         # 256-cell DOM builder, targeted rendering & optional PNG export
+│   ├── input.js        # Event-delegated pointer tracking & outside-grid release safety
+│   ├── painting.js     # Stroke Map deduplication, no-op filtering & BFS Flood Fill
+│   ├── history.js      # Branching Undo/Redo stacks synchronized with replayLog
+│   ├── replay.js       # Cancellable Time-Lapse Replay controller (1× / 2× / 4× live speed)
+│   ├── storage.js      # Schema-validated localStorage load/save/clear
+│   └── ui.js           # Safe DOM rendering (createElement + textContent only)
+├── assets/
+│   └── screenshots/    # Optional screenshots folder
+├── README.md
+└── .gitignore
+```
+
+---
+
+## Run Locally & Testing
+
+Serve over HTTP so browsers allow native ES module imports (`<script type="module">` is blocked on `file://` due to CORS):
+
+```bash
+# Option 1: Python 3
+python -m http.server 4174
+
+# Option 2: Node.js
+npx serve -l 4174 .
+```
+
+Then open **`http://127.0.0.1:4174`** in your browser.
+
+<details>
+<summary><b>Automated Checks Executed (Node.js)</b></summary>
+
+<br>
+
+- `node --check` passed on all 9 JavaScript modules.
+- All ES module import/export bindings matched across all 9 files.
+- All 32 DOM element IDs queried in `js/ui.js` exist in `index.html`.
+- Zero disallowed patterns (`innerHTML`, `document.write`, `eval(`, external URLs/CDNs).
+- Unit assertions passed for 256-cell board init, drag deduplication (revisiting cell `12` twice preserves original `before: "#0000ff"`), no-op stroke filtering, Undo/Redo branch clearing, eraser replay, Flood Fill single-transaction BFS, `1×`/`2×`/`4×` delay scaling, storage schema validation, and Clear Board reset.
+
+</details>
+
+<details>
+<summary><b>Manual Browser Test Cases</b></summary>
+
+<br>
+
+| Scenario | Expected Result |
+| :--- | :--- |
+| Single click & drag painting | Paints smoothly across cells with zero per-cell listeners |
+| Release pointer outside grid | Stops drawing cleanly; next hover does not paint |
+| Revisit same cell during drag | Original `before` color preserved when undone |
+| Undo → new edit | Abandoned Redo branch cleared (`REDO 0`) |
+| Replay at `1×`, `2×`, `4×` | Rebuilds from blank grid including eraser strokes; editing locked |
+| Change speed mid-replay | Remaining steps reschedule immediately at the new speed |
+| Clear Board mid-replay | Pending timer invalidated immediately; board & history reset |
+| Refresh persistence | Artwork, Undo/Redo stacks, replay log, color, and speed restored |
+| Flood Fill & PNG Export | Fill undoes/redoes/replays as 1 step; Export downloads 512×512 PNG |
+
+</details>
+
+---
+
+## Technical Q&A
+
+### Question 01 — Stroke Transaction & Duplicate-Visit Preservation
+
+> *"When I drag across 5 cells in one go, what exact data are you pushing to undoStack? And if my mouse moves over the same cell twice during that drag, how do you make sure you don't overwrite its original color?"*
+
+**Explanation**
+
+Dragging across 5 cells pushes **one single transaction object** onto `undoStack` (not 5 separate entries).
+
+While dragging, `beginStroke()` (`js/painting.js`) creates a temporary `changesMap = new Map()` keyed by cell index (`0..255`). Inside `applyCellToStroke()`:
+
+- **First visit to cell `index`:** snapshots `{ index, before: currentBoardColor, after: targetColor }` into `changesMap`.
+- **Second (or subsequent) visit to the same cell during the same drag:** skips setting `before` and updates **only** `existing.after = targetColor` (and `board[index]`). The cell's original pre-stroke color is never overwritten.
+- **On `pointerup` / `pointercancel` / `blur`:** `finalizeStroke()` converts `changesMap.values()` into a plain array, strips any no-op entries where `before === after`, and returns the transaction (or `null` if nothing changed).
+
+**Example Transaction Pushed to `undoStack`**
+
+```js
+{
+  id: "stroke-m1abc2-1",
+  type: "stroke",
+  tool: "brush",
+  color: "#ff4b2b",
+  changes: [
+    { index: 10, before: null,      after: "#ff4b2b" },
+    { index: 11, before: null,      after: "#ff4b2b" },
+    { index: 12, before: "#0000ff", after: "#ff4b2b" }, // original blue preserved even if revisited
+    { index: 13, before: null,      after: "#ff4b2b" },
+    { index: 14, before: null,      after: "#ff4b2b" }
+  ]
+}
+```
+
+**Relevant Code (`js/painting.js`)**
+
+```js
+export function applyCellToStroke(board, stroke, index, targetColor) {
+  if (!stroke || index < 0 || index >= CELL_COUNT) {
+    return { changed: false };
+  }
+
+  const currentBoardColor = board[index];
+  const existing = stroke.changesMap.get(index);
+
+  if (!existing) {
+    // First visit during this stroke: snapshot the original color once
+    stroke.changesMap.set(index, {
+      index,
+      before: currentBoardColor,
+      after: targetColor
+    });
+  } else {
+    // Subsequent visit in the same drag: NEVER overwrite `existing.before`
+    existing.after = targetColor;
+  }
+
+  if (currentBoardColor === targetColor) {
+    return { changed: false, color: targetColor };
+  }
+
+  board[index] = targetColor;
+  return { changed: true, color: targetColor };
+}
+```
+
+---
+
+### Question 02 — Replay Source, Live Speed Change & Clear Board Mid-Replay
+
+> *"For the replay feature, are you reading from undoStack or a separate log? Show me what happens in your code if I change the speed or hit Clear Board while a replay is running."*
+
+**Explanation**
+
+Replay reads from a **separate chronological timeline array**, `state.replayLog`, **not** directly from `state.undoStack`. Every history mutation keeps `state.replayLog` synchronized with the currently applied artwork (`recordTransaction` pushes to it, `undoTransaction` pops from it, `redoTransaction` pushes back, and `clearAllHistory` resets it). `start()` in `js/replay.js` snapshots `replayLog` into flat playback steps (`buildReplaySteps`) and clears only the **visual** DOM grid — `state.board` and history stacks are never mutated during replay.
+
+- **Changing speed while a replay is running (`1×`, `2×`, `4×`):** `updateSpeed(nextSpeed)` updates `state.replaySpeed`, clears the currently scheduled timeout (`window.clearTimeout(timerId)`), and immediately reschedules the next step using the new delay (`getStepDelayMs(currentStep, state.replaySpeed)`) — without restarting playback or losing progress.
+- **Hitting Clear Board while a replay is running:** `handleClearBoard()` in `js/app.js` calls `replayController.stop({ restoreBoard: false, silent: true })` **first**. That increments `sessionToken` and clears `timerId`, so any in-flight callback sees `activeToken !== sessionToken` and immediately returns without painting stale pixels. It then cancels any active pointer, runs `clearAllHistory(state)`, re-renders the blank grid, and updates `localStorage`.
+
+**Relevant Code (`js/replay.js` & `js/app.js`)**
+
+```js
+// js/replay.js — live speed change mid-replay
+function updateSpeed(nextSpeed) {
+  if (!VALID_SPEEDS.includes(nextSpeed)) {
+    return state.replaySpeed;
+  }
+
+  state.replaySpeed = nextSpeed;
+
+  if (state.isReplaying && timerId !== null) {
+    const currentStep = steps[Math.max(0, stepIndex - 1)];
+    scheduleNext(sessionToken, getStepDelayMs(currentStep, state.replaySpeed));
+  }
+
+  return state.replaySpeed;
+}
+
+// js/replay.js — token-guarded cancellation
+function stop({ restoreBoard = true, silent = false } = {}) {
+  const wasRunning = state.isReplaying || timerId !== null;
+  sessionToken += 1; // Invalidates any pending timeout callback immediately
+  clearScheduledTimer();
+  setFlashCell(cells, null, prevFlashIndex);
+  prevFlashIndex = null;
+  steps = [];
+  stepIndex = 0;
+  state.isReplaying = false;
+  state.replayProgress = { active: false, step: 0, total: 0 };
+
+  if (restoreBoard) {
+    renderBoard(cells, state.board);
+  }
+  if (wasRunning && !silent) {
+    onCancel();
+  }
+}
+```
+
+```js
+// js/app.js — Clear Board always cancels replay first
+function handleClearBoard() {
+  replayController.stop({ restoreBoard: false, silent: true });
+  pointerController.cancelActivePointer();
+
+  clearAllHistory(state);
+  renderBoard(cells, state.board);
+  // ...update localStorage and re-render controls
+}
+```
