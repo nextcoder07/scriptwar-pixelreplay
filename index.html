@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="PixelReplay — Pure Vanilla JavaScript 16×16 DOM-grid pixel art studio with branching Undo/Redo history and animated Time-Lapse Replay.">
+  <title>PIXEL_REPLAY // 16×16 Pixel Art Studio</title>
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="site-header card">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div class="brand-copy">
+          <div class="brand-title-row">
+            <h1 class="brand-title">PIXEL_REPLAY</h1>
+            <span class="tag tag-yellow">16×16</span>
+          </div>
+          <p class="brand-subtitle">DOM-Grid Pixel Art Studio · Branching History · Time-Lapse Replay</p>
+        </div>
+      </div>
+
+      <div class="header-status-group">
+        <span id="status-pill" class="status-pill" data-state="idle">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-text">STUDIO READY</span>
+        </span>
+        <span id="painted-count" class="tag">0 / 256 PX</span>
+        <button type="button" id="btn-export" class="btn btn-secondary btn-sm">
+          EXPORT PNG
+        </button>
+      </div>
+    </header>
+
+    <div id="storage-warning" class="banner banner-danger" role="alert" hidden>
+      <span class="mono-label">STORAGE ERROR</span>
+      <span id="storage-warning-text"></span>
+    </div>
+
+    <main class="studio-grid">
+      <!-- Left Rail: Tools & Palette -->
+      <aside class="card tools-panel" aria-label="Drawing tools and color palette">
+        <section class="panel-section" aria-labelledby="tools-heading">
+          <p class="mono-label kicker">TOOLS // DRAW</p>
+          <h2 id="tools-heading" class="section-heading">Active Tool</h2>
+          <div id="tool-group" class="tool-list" role="group" aria-label="Pixel tools">
+            <button type="button" class="tool-btn" data-tool="brush" aria-pressed="true">
+              <span class="tool-label">BRUSH</span>
+              <span class="tool-key mono-label">B</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="eraser" aria-pressed="false">
+              <span class="tool-label">ERASER</span>
+              <span class="tool-key mono-label">E</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="fill" aria-pressed="false">
+              <span class="tool-label">FLOOD FILL</span>
+              <span class="tool-key mono-label">G</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="panel-section" aria-labelledby="palette-heading">
+          <p class="mono-label kicker">SWATCHES // COLOR</p>
+          <h2 id="palette-heading" class="section-heading">Palette</h2>
+          <div id="color-palette" class="color-palette" role="group" aria-label="Preset color palette"></div>
+
+          <div class="custom-color-row">
+            <label for="custom-color-input" class="mono-label">CUSTOM</label>
+            <div class="custom-color-control">
+              <input
+                type="color"
+                id="custom-color-input"
+                class="color-picker-input"
+                value="#0f0f0f"
+                aria-label="Choose custom paint color"
+              >
+              <output id="active-color-hex" class="mono-value">#0F0F0F</output>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel-section" aria-labelledby="view-heading">
+          <p class="mono-label kicker">DISPLAY // GRID</p>
+          <h2 id="view-heading" class="section-heading">View</h2>
+          <label class="toggle-row">
+            <input type="checkbox" id="toggle-gridlines" class="checkbox-input" checked>
+            <span class="mono-label">SHOW GRID LINES</span>
+          </label>
+        </section>
+      </aside>
+
+      <!-- Center Stage: 16x16 Pure DOM Grid -->
+      <section class="card stage-panel" aria-labelledby="canvas-heading">
+        <div class="stage-header">
+          <div>
+            <p class="mono-label kicker">CANVAS // PURE CSS GRID (256 DOM CELLS)</p>
+            <h2 id="canvas-heading" class="section-heading">Pixel Board</h2>
+          </div>
+          <div class="stage-meta mono-label">
+            <span id="hover-coords" class="coord-chip">CELL: —</span>
+            <span id="replay-lock-chip" class="tag tag-danger" hidden>EDIT LOCKED</span>
+          </div>
+        </div>
+
+        <div class="grid-frame">
+          <div
+            id="pixel-grid"
+            class="pixel-grid show-gridlines"
+            role="grid"
+            aria-label="16 by 16 pixel art grid"
+            data-grid-size="16"
+          ></div>
+        </div>
+
+        <div id="replay-progress-wrap" class="replay-progress-wrap" hidden>
+          <div class="replay-progress-meta mono-label">
+            <span id="replay-progress-label">REPLAYING STEP 0 / 0</span>
+            <span id="replay-progress-speed">1× SPEED</span>
+          </div>
+          <div class="progress-track" aria-hidden="true">
+            <div id="replay-progress-fill" class="progress-fill"></div>
+          </div>
+        </div>
+
+        <output
+          id="feedback-banner"
+          class="feedback-banner"
+          data-tone="neutral"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          <span id="feedback-code" class="mono-label feedback-code">STUDIO READY</span>
+          <span id="feedback-message" class="feedback-message">
+            Click or drag across the 16×16 grid to paint. Shortcuts: B Brush, E Eraser, G Fill, Ctrl+Z Undo, Ctrl+Y Redo.
+          </span>
+        </output>
+      </section>
+
+      <!-- Right Column: History, Replay & Timeline -->
+      <aside class="side-panel" aria-label="History, replay, and stroke timeline">
+        <section class="card control-card" aria-labelledby="history-heading">
+          <div class="card-header-row">
+            <div>
+              <p class="mono-label kicker">STACK // BRANCHING</p>
+              <h2 id="history-heading" class="section-heading">Undo / Redo</h2>
+            </div>
+            <div class="stack-badges mono-label">
+              <span id="undo-count" class="tag">UNDO 0</span>
+              <span id="redo-count" class="tag">REDO 0</span>
+            </div>
+          </div>
+
+          <div class="button-row-2">
+            <button type="button" id="btn-undo" class="btn btn-secondary" disabled>
+              UNDO (CTRL+Z)
+            </button>
+            <button type="button" id="btn-redo" class="btn btn-secondary" disabled>
+              REDO (CTRL+Y)
+            </button>
+          </div>
+
+          <button type="button" id="btn-clear" class="btn btn-danger btn-block">
+            CLEAR BOARD
+          </button>
+
+          <p class="control-help">
+            A continuous drag counts as one transaction. Painting after Undo discards the abandoned Redo branch.
+          </p>
+        </section>
+
+        <section class="card control-card" aria-labelledby="replay-heading">
+          <div class="card-header-row">
+            <div>
+              <p class="mono-label kicker">PLAYBACK // TIMELINE</p>
+              <h2 id="replay-heading" class="section-heading">Time-Lapse Replay</h2>
+            </div>
+            <span id="replay-count" class="tag tag-blue">0 STROKES</span>
+          </div>
+
+          <div class="setting-block">
+            <span class="mono-label">PLAYBACK SPEED</span>
+            <div id="speed-group" class="speed-group" role="group" aria-label="Replay speed">
+              <button type="button" class="speed-btn" data-speed="1" aria-pressed="true">1×</button>
+              <button type="button" class="speed-btn" data-speed="2" aria-pressed="false">2×</button>
+              <button type="button" class="speed-btn" data-speed="4" aria-pressed="false">4×</button>
+            </div>
+          </div>
+
+          <div class="button-row-2">
+            <button type="button" id="btn-replay" class="btn btn-primary" disabled>
+              PLAY REPLAY
+            </button>
+            <button type="button" id="btn-stop-replay" class="btn btn-secondary" disabled>
+              STOP
+            </button>
+          </div>
+
+          <p class="control-help">
+            Replays active transactions from a blank board. Speed can be switched live; editing is locked while playing.
+          </p>
+        </section>
+
+        <section class="card timeline-card" aria-labelledby="timeline-heading">
+          <div class="card-header-row">
+            <div>
+              <p class="mono-label kicker">REPLAY LOG // RECENT</p>
+              <h2 id="timeline-heading" class="section-heading">Action Log</h2>
+            </div>
+            <span id="timeline-total" class="mono-label muted-label">0 ACTIVE</span>
+          </div>
+          <div id="action-log" class="action-log">
+            <p class="empty-log">No recorded strokes yet. Paint on the grid to populate the replay timeline.</p>
+          </div>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="site-footer card">
+      <p class="mono-label">
+        PIXEL_REPLAY // PURE HTML5 + CSS3 + ES6+ // DOM GRID (NO CANVAS EDITOR)
+      </p>
+      <p class="footer-note">
+        Artwork, Undo/Redo stacks, and replay timeline auto-save locally in <code>localStorage</code>.
+      </p>
+    </footer>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
