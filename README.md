@@ -144,8 +144,10 @@ Every completed brush drag, eraser drag, or flood fill is stored as one transact
 Because `undoStack` already stores the exact currently applied transactions in chronological order (never including abandoned redo branches), replay reads a snapshot of `state.undoStack` directly — no redundant shadow log required.
 
 ### Replay Speeds & Cancellation
+- **Start lead-in:** `120 ms / speed` (`120 ms` at `1×`, `60 ms` at `2×`, `30 ms` at `4×`).
 - **Stroke cells:** `140 ms / speed` (`140 ms` at `1×`, `70 ms` at `2×`, `35 ms` at `4×`).
 - **Flood-fill bursts:** `240 ms / speed` (rendered as one clean burst step).
+- **Finish hold:** `260 ms / speed` (brief pause before restoring the full board).
 - **Cancellation safety:** Every `start()` and `stop()` increments a monotonic `sessionToken` and clears the active `timerId`. Pending callbacks immediately bail out if `activeToken !== sessionToken || !state.isReplaying`, guaranteeing zero stale draws.
 
 ---
@@ -207,7 +209,7 @@ Then open **`http://127.0.0.1:4174`** in your browser.
 - All ES module import/export bindings matched across all 9 files.
 - All 34 DOM element IDs queried in `js/ui.js` exist in `index.html`.
 - Zero disallowed patterns (`innerHTML`, `document.write`, `eval(`, external URLs/CDNs).
-- Unit assertions passed for 256-cell board init, drag deduplication (revisiting cell `12` twice preserves original `before: "#0000ff"`), no-op stroke filtering, Undo/Redo branch clearing, eraser replay, Flood Fill single-transaction BFS, `1×`/`2×`/`4×` delay scaling, storage schema validation, and Clear Board reset.
+- Unit assertions passed for 256-cell board init, Bresenham interpolation (`0→3`), drag deduplication (revisiting cell `1` preserves original `before: "#ffd12e"`), no-op filtering, Undo/Redo branch clearing, Flood Fill single-transaction 4-directional BFS, `1×`/`2×`/`4×` delay scaling, live speed change halfway through the `260 ms` finish hold (`65 ms` remaining at `2×`), `sessionToken` stale-callback cancellation, full board/`undoStack`/`redoStack` storage validation (including backwards compatibility for legacy `replayLog` keys), and Clear Board reset.
 
 </details>
 
@@ -225,7 +227,7 @@ Then open **`http://127.0.0.1:4174`** in your browser.
 | Replay at `1×`, `2×`, `4×` | Rebuilds from blank grid including eraser strokes; editing locked |
 | Change speed mid-replay | Remaining steps reschedule immediately at the new speed |
 | Clear Board mid-replay | Pending timer invalidated immediately; board & history reset |
-| Refresh persistence | Artwork, Undo/Redo stacks, replay log, color, and speed restored |
+| Refresh persistence | Artwork, Undo/Redo stacks, color, tool, speed, and gridline toggle restored |
 | Flood Fill & PNG Export | Fill undoes/redoes/replays as 1 step; Export downloads 512×512 PNG |
 
 </details>
@@ -242,7 +244,7 @@ Then open **`http://127.0.0.1:4174`** in your browser.
 
 Dragging across 5 cells pushes **one single transaction object** onto `undoStack` (not 5 separate entries).
 
-While dragging, `beginStroke()` (`js/painting.js`) creates a temporary `changesMap = new Map()` keyed by cell index (`0..255`). Inside `applyCellToStroke()`:
+While dragging, `beginStroke()` (`js/painting.js`) locks the active `tool` and `color` onto `state.currentStroke` (blocking mid-drag tool/color switches) and creates a temporary `changesMap = new Map()` keyed by cell index (`0..255`). Fast drags interpolate intermediate cells with Bresenham's `getLineIndices()` so every crossed cell joins the same transaction. Inside `applyCellToStroke()`:
 
 - **First visit to cell `index`:** snapshots `{ index, before: currentBoardColor, after: targetColor }` into `changesMap`.
 - **Second (or subsequent) visit to the same cell during the same drag:** skips setting `before` and updates **only** `existing.after = targetColor` (and `board[index]`). The cell's original pre-stroke color is never overwritten.
@@ -365,6 +367,22 @@ function handleClearBoard() {
 
   clearAllHistory(state);
   renderBoard(cells, state.board);
-  // ...update localStorage and re-render controls
+  if (state.storageAvailable) {
+    const clearRes = clearStoredState();
+    if (!clearRes.ok) {
+      state.saveStatus = "error";
+      state.storageError = `Clear storage warning: ${clearRes.error}`;
+    } else {
+      persist();
+    }
+  }
+
+  setStatus("idle");
+  setFeedback(
+    "BOARD CLEARED",
+    "Active replay cancelled, grid cleared, and Undo/Redo history reset.",
+    "warning"
+  );
+  renderAll(dom, swatchButtons, state);
 }
 ```

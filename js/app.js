@@ -177,7 +177,7 @@ function handleClearBoard() {
   setStatus("idle");
   setFeedback(
     "BOARD CLEARED",
-    "Active replay cancelled, grid cleared, and Undo/Redo/Replay history reset.",
+    "Active replay cancelled, grid cleared, and Undo/Redo history reset.",
     "warning"
   );
   renderAll(dom, swatchButtons, state);

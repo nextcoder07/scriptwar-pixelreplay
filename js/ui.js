@@ -204,7 +204,7 @@ export function renderActionLog(dom, state) {
       createEl(
         "p",
         "empty-log",
-        "No recorded strokes yet. Paint on the grid to populate the replay timeline."
+        "No recorded strokes yet. Paint on the grid to populate the history stack."
       )
     );
     return;
