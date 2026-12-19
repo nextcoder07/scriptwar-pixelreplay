@@ -35,11 +35,9 @@ import {
 import {
   buildPaletteSwatches,
   createDomRefs,
-  renderActionLog,
   renderAll,
   renderFeedback,
   renderHeader,
-  renderHistoryControls,
   renderHoverCoords,
   renderReplayControls,
   renderToolsAndPalette
@@ -49,23 +47,32 @@ const dom = createDomRefs();
 const swatchButtons = buildPaletteSwatches(dom);
 const cells = buildGrid(dom.gridElement);
 
+function renderChanges(changes, field) {
+  for (const change of changes) {
+    renderCell(cells, change.index, change[field]);
+  }
+}
+
+function finishStrokeIfDrawing() {
+  if (!state.isDrawing) return;
+  pointerController.cancelActivePointer();
+  commitActiveStroke();
+}
+
 function persist() {
   if (!state.storageAvailable) {
     state.saveStatus = "session";
-    renderHeader(dom, state);
     return;
   }
   const res = saveStudioState(state);
   if (!res.ok) {
     state.saveStatus = "error";
     state.storageError = `Auto-save failed: ${res.error}`;
-    renderHeader(dom, state);
   } else {
     state.saveStatus = "saved";
     if (state.storageError?.startsWith("Auto-save failed")) {
       state.storageError = null;
     }
-    renderHeader(dom, state);
   }
 }
 
@@ -126,43 +133,27 @@ function commitActiveStroke() {
 
 function handleUndo() {
   if (state.isReplaying) return;
-
-  if (state.isDrawing) {
-    pointerController.cancelActivePointer();
-    commitActiveStroke();
-  }
+  finishStrokeIfDrawing();
 
   const undone = undoTransaction(state);
   if (!undone) return;
 
-  renderBoard(cells, state.board);
+  renderChanges(undone.changes, "before");
   persist();
-  setFeedback(
-    "UNDO APPLIED",
-    `Reverted ${undone.changes.length} ${undone.changes.length === 1 ? "pixel" : "pixels"} (${undone.tool}). Redo available.`,
-    "info"
-  );
+  setFeedback("UNDO APPLIED", `Reverted ${undone.changes.length} px (${undone.tool}).`, "info");
   renderAll(dom, swatchButtons, state);
 }
 
 function handleRedo() {
   if (state.isReplaying) return;
-
-  if (state.isDrawing) {
-    pointerController.cancelActivePointer();
-    commitActiveStroke();
-  }
+  finishStrokeIfDrawing();
 
   const redone = redoTransaction(state);
   if (!redone) return;
 
-  renderBoard(cells, state.board);
+  renderChanges(redone.changes, "after");
   persist();
-  setFeedback(
-    "REDO APPLIED",
-    `Restored ${redone.changes.length} ${redone.changes.length === 1 ? "pixel" : "pixels"} (${redone.tool}).`,
-    "info"
-  );
+  setFeedback("REDO APPLIED", `Restored ${redone.changes.length} px (${redone.tool}).`, "info");
   renderAll(dom, swatchButtons, state);
 }
 
@@ -193,28 +184,20 @@ function handleClearBoard() {
 
 function handleStartReplay() {
   if (state.isReplaying) return;
-
-  if (state.isDrawing) {
-    pointerController.cancelActivePointer();
-    commitActiveStroke();
-  }
+  finishStrokeIfDrawing();
 
   setStatus("replaying");
   const result = replayController.start();
   if (!result.ok) {
     setStatus("idle");
-    setFeedback(
-      "NOTHING TO REPLAY",
-      "Paint at least one stroke before starting Time-Lapse Replay.",
-      "warning"
-    );
+    setFeedback("NOTHING TO REPLAY", "Paint at least one stroke first.", "warning");
     renderAll(dom, swatchButtons, state);
     return;
   }
 
   setFeedback(
     "REPLAY ACTIVE",
-    `Playing ${result.total} chronological ${result.total === 1 ? "step" : "steps"} at ${state.replaySpeed}× speed. Editing is locked until playback stops.`,
+    `Playing ${result.total} ${result.total === 1 ? "step" : "steps"} at ${state.replaySpeed}× speed.`,
     "info"
   );
   renderAll(dom, swatchButtons, state);
@@ -225,6 +208,7 @@ function setActiveTool(nextTool) {
   if (nextTool !== "brush" && nextTool !== "eraser" && nextTool !== "fill") return;
   state.activeTool = nextTool;
   persist();
+  renderHeader(dom, state);
   renderToolsAndPalette(dom, swatchButtons, state);
 }
 
@@ -237,6 +221,7 @@ function setActiveColor(hex) {
     state.activeTool = "brush";
   }
   persist();
+  renderHeader(dom, state);
   renderToolsAndPalette(dom, swatchButtons, state);
 }
 
@@ -280,12 +265,12 @@ const pointerController = attachGridPointerController({
 
     const hadRedoBranch = state.redoStack.length > 0;
     recordTransaction(state, tx);
-    renderBoard(cells, state.board);
+    renderChanges(tx.changes, "after");
     persist();
 
     setFeedback(
       hadRedoBranch ? "FLOOD FILL · REDO CLEARED" : "FLOOD FILL APPLIED",
-      `Filled ${tx.changes.length} connected ${tx.changes.length === 1 ? "pixel" : "pixels"} as 1 undoable transaction.`,
+      `Filled ${tx.changes.length} px as 1 transaction.`,
       "success"
     );
     renderAll(dom, swatchButtons, state);
@@ -321,6 +306,7 @@ function bindUiEvents() {
   dom.toggleGridlines.addEventListener("change", () => {
     state.showGridlines = dom.toggleGridlines.checked;
     persist();
+    renderHeader(dom, state);
     renderToolsAndPalette(dom, swatchButtons, state);
   });
 
@@ -340,6 +326,7 @@ function bindUiEvents() {
     const speed = Number(btn.dataset.speed);
     replayController.updateSpeed(speed);
     persist();
+    renderHeader(dom, state);
     renderReplayControls(dom, state);
 
     if (state.isReplaying) {
