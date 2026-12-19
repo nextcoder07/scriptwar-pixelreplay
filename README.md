@@ -24,8 +24,14 @@ A zero-dependency DOM-grid pixel art studio built with pure Vanilla HTML5, CSS3,
 **[Features](#features)** &nbsp;·&nbsp;
 **[Architecture](#architecture--data-flow)** &nbsp;·&nbsp;
 **[History & Replay](#history--replay-engine)** &nbsp;·&nbsp;
-**[Run Locally](#run-locally--testing)** &nbsp;·&nbsp;
+**[Screenshots](#screenshots)** &nbsp;·&nbsp;
 **[Technical Q&A](#technical-qa)**
+
+<br>
+
+<img src="./assets/screenshots/05-replay.jpg" alt="PixelReplay actively replaying step 43 of 87 at 1x speed with editing locked and tools disabled" width="92%">
+
+<p><sub>Active Time-Lapse Replay — step <b>43 / 87</b> at <b>1×</b> speed with <code>EDIT LOCKED</code> and toolbar disabled.</sub></p>
 
 </div>
 
@@ -179,7 +185,7 @@ scriptwar-pixelreplay/
 │   ├── storage.js      # Schema + board/history consistency validation for localStorage
 │   └── ui.js           # Safe DOM rendering (createElement + textContent only)
 ├── assets/
-│   └── screenshots/    # Optional screenshots folder
+│   └── screenshots/    # Application screenshots
 ├── README.md
 └── .gitignore
 ```
@@ -231,6 +237,37 @@ Then open **`http://127.0.0.1:4174`** in your browser.
 | Flood Fill & PNG Export | Fill undoes/redoes/replays as 1 step; Export downloads 512×512 PNG |
 
 </details>
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./assets/screenshots/01-drawing.jpg" alt="Initial two brush strokes totaling 56 pixels with UNDO 2 and REDO 0">
+      <br>
+      <sub><b>1. Start Painting</b> — Two continuous brush strokes grouped as 2 transactions (<code>56 / 256 PX</code>, <code>SAVED</code>).</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./assets/screenshots/02-next-stroke.jpg" alt="Third crossing brush stroke added totaling 71 pixels with UNDO 3">
+      <br>
+      <sub><b>2. Next Stroke Added</b> — Crossing black stroke committed (<code>71 / 256 PX</code>, <code>UNDO 3</code>).</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./assets/screenshots/03-eraser.jpg" alt="Eraser stroke removing 10 pixels across all three strokes leaving 61 pixels">
+      <br>
+      <sub><b>3. Eraser Transaction</b> — Single eraser drag removes 10 pixels across strokes (<code>#4 ERASE 10 PX</code>).</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./assets/screenshots/04-undo.jpg" alt="After undo reverting back to stroke 1 with UNDO 1 and REDO 3 available">
+      <br>
+      <sub><b>4. Undo / Redo Branching</b> — Reverted back to stroke 1 (<code>UNDO 1 · REDO 3</code> ready to redo or branch).</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
