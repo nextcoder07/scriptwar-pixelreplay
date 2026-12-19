@@ -267,6 +267,13 @@ Then open **`http://127.0.0.1:4174`** in your browser.
       <sub><b>4. Undo / Redo Branching</b> — Reverted back to stroke 1 (<code>UNDO 1 · REDO 3</code> ready to redo or branch).</sub>
     </td>
   </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="./assets/screenshots/05-replay.jpg" alt="Active Time-Lapse Replay at step 43 of 87 at 1x speed with editing locked and toolbar disabled" width="90%">
+      <br>
+      <sub><b>5. Play Replay</b> — Active Time-Lapse Replay from a blank visual board (step <b>43 / 87</b>, <b>1×</b> speed, <code>EDIT LOCKED</code>, tools disabled).</sub>
+    </td>
+  </tr>
 </table>
 
 ---
