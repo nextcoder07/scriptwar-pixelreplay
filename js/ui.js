@@ -12,6 +12,19 @@ const STATUS_LABELS = {
   error: "ERROR"
 };
 
+const SAVE_LABELS = {
+  saved: { text: "SAVED", cls: "tag tag-lime" },
+  unsaved: { text: "UNSAVED", cls: "tag tag-yellow" },
+  error: { text: "SAVE ERR", cls: "tag tag-danger" },
+  session: { text: "SESSION ONLY", cls: "tag tag-yellow" }
+};
+
+const TOOL_LABELS = {
+  brush: "BRUSH",
+  eraser: "ERASER",
+  fill: "FLOOD FILL"
+};
+
 function createEl(tag, className, textContent) {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -93,13 +106,7 @@ export function renderHeader(dom, state) {
   dom.paintedCount.textContent = `${painted} / 256 PX`;
   dom.btnExport.disabled = state.isReplaying;
 
-  const saveLabels = {
-    saved: { text: "SAVED", cls: "tag tag-lime" },
-    unsaved: { text: "UNSAVED", cls: "tag tag-yellow" },
-    error: { text: "SAVE ERR", cls: "tag tag-danger" },
-    session: { text: "SESSION ONLY", cls: "tag tag-yellow" }
-  };
-  const saveMeta = saveLabels[state.saveStatus] || saveLabels.saved;
+  const saveMeta = SAVE_LABELS[state.saveStatus] || SAVE_LABELS.saved;
   dom.saveStatus.textContent = saveMeta.text;
   dom.saveStatus.className = saveMeta.cls;
 
@@ -131,8 +138,7 @@ export function renderToolsAndPalette(dom, swatchButtons, state) {
   dom.customColorInput.disabled = locked;
   dom.activeColorHex.textContent = state.activeColor.toUpperCase();
 
-  const toolLabels = { brush: "BRUSH", eraser: "ERASER", fill: "FLOOD FILL" };
-  dom.activeToolBadge.textContent = `TOOL: ${toolLabels[state.activeTool] || "BRUSH"}`;
+  dom.activeToolBadge.textContent = `TOOL: ${TOOL_LABELS[state.activeTool] || "BRUSH"}`;
 
   dom.toggleGridlines.checked = state.showGridlines;
   dom.gridElement.classList.toggle("show-gridlines", state.showGridlines);

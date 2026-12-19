@@ -7,9 +7,12 @@
 import { clearVisualGrid, renderBoard, renderCell, setFlashCell } from "./grid.js";
 import { VALID_SPEEDS } from "./state.js";
 
-const BASE_STROKE_STEP_MS = 140;
-const BASE_FILL_STEP_MS = 240;
-const FINISH_HOLD_MS = 260;
+const BASE_DELAY_MS = {
+  start: 120,
+  cell: 140,
+  fill: 240,
+  hold: 260
+};
 
 /**
  * Flattens applied transactions into ordered playback steps.
@@ -30,12 +33,7 @@ export function buildReplaySteps(transactions) {
       });
     } else {
       for (const change of tx.changes) {
-        steps.push({
-          type: "cell",
-          tool: tx.tool,
-          index: change.index,
-          after: change.after
-        });
+        steps.push({ type: "cell", tool: tx.tool, index: change.index, after: change.after });
       }
     }
   }
@@ -43,15 +41,13 @@ export function buildReplaySteps(transactions) {
   return steps;
 }
 
-export function getStepDelayMs(step, speed) {
+function scaleDelay(baseMs, speed) {
   const safeSpeed = VALID_SPEEDS.includes(speed) ? speed : 1;
-  const base = step?.type === "fill" ? BASE_FILL_STEP_MS : BASE_STROKE_STEP_MS;
-  return Math.max(16, Math.round(base / safeSpeed));
+  return Math.max(16, Math.round(baseMs / safeSpeed));
 }
 
-function getFinishHoldMs(speed) {
-  const safeSpeed = VALID_SPEEDS.includes(speed) ? speed : 1;
-  return Math.max(16, Math.round(FINISH_HOLD_MS / safeSpeed));
+export function getStepDelayMs(step, speed) {
+  return scaleDelay(step?.type === "fill" ? BASE_DELAY_MS.fill : BASE_DELAY_MS.cell, speed);
 }
 
 /**
@@ -65,11 +61,9 @@ export function createReplayController({ state, cells, onProgress, onComplete, o
   let stepIndex = 0;
   let prevFlashIndex = null;
 
-  // Timer metadata so live speed changes preserve remaining duration and finish-hold mode
   let scheduledAt = 0;
   let scheduledDelay = 0;
-  let scheduledIsFinishHold = false;
-  let scheduledStep = null;
+  let scheduledBaseMs = BASE_DELAY_MS.start;
 
   function clearScheduledTimer() {
     if (timerId !== null) {
@@ -78,17 +72,14 @@ export function createReplayController({ state, cells, onProgress, onComplete, o
     }
   }
 
-  function scheduleNext(activeToken, delayMs, { isFinishHold = false, step = null } = {}) {
+  function scheduleNext(activeToken, delayMs, baseMs) {
     clearScheduledTimer();
     scheduledAt = performance.now();
     scheduledDelay = Math.max(16, delayMs);
-    scheduledIsFinishHold = isFinishHold;
-    scheduledStep = step;
+    scheduledBaseMs = baseMs;
 
     timerId = window.setTimeout(() => {
-      if (activeToken !== sessionToken || !state.isReplaying) {
-        return;
-      }
+      if (activeToken !== sessionToken || !state.isReplaying) return;
       runNextStep(activeToken);
     }, scheduledDelay);
   }
@@ -131,14 +122,13 @@ export function createReplayController({ state, cells, onProgress, onComplete, o
     };
     onProgress(state.replayProgress);
 
-    if (stepIndex >= steps.length) {
-      scheduleNext(activeToken, getFinishHoldMs(state.replaySpeed), { isFinishHold: true });
-    } else {
-      scheduleNext(activeToken, getStepDelayMs(step, state.replaySpeed), {
-        isFinishHold: false,
-        step
-      });
-    }
+    const nextBaseMs =
+      stepIndex >= steps.length
+        ? BASE_DELAY_MS.hold
+        : step.type === "fill"
+          ? BASE_DELAY_MS.fill
+          : BASE_DELAY_MS.cell;
+    scheduleNext(activeToken, scaleDelay(nextBaseMs, state.replaySpeed), nextBaseMs);
   }
 
   function start() {
@@ -159,10 +149,7 @@ export function createReplayController({ state, cells, onProgress, onComplete, o
 
     clearVisualGrid(cells);
     onProgress(state.replayProgress);
-    scheduleNext(activeToken, Math.max(40, Math.round(120 / state.replaySpeed)), {
-      isFinishHold: false,
-      step: null
-    });
+    scheduleNext(activeToken, scaleDelay(BASE_DELAY_MS.start, state.replaySpeed), BASE_DELAY_MS.start);
 
     return { ok: true, total: steps.length };
   }
@@ -177,8 +164,7 @@ export function createReplayController({ state, cells, onProgress, onComplete, o
     stepIndex = 0;
     scheduledAt = 0;
     scheduledDelay = 0;
-    scheduledIsFinishHold = false;
-    scheduledStep = null;
+    scheduledBaseMs = BASE_DELAY_MS.start;
     state.isReplaying = false;
     state.replayProgress = { active: false, step: 0, total: 0 };
 
@@ -205,17 +191,9 @@ export function createReplayController({ state, cells, onProgress, onComplete, o
     if (state.isReplaying && timerId !== null) {
       const elapsed = Math.max(0, performance.now() - scheduledAt);
       const progress = scheduledDelay > 0 ? Math.min(1, elapsed / scheduledDelay) : 0;
-      const newFullDelay = scheduledIsFinishHold
-        ? getFinishHoldMs(state.replaySpeed)
-        : scheduledStep
-          ? getStepDelayMs(scheduledStep, state.replaySpeed)
-          : Math.max(40, Math.round(120 / state.replaySpeed));
+      const newFullDelay = scaleDelay(scheduledBaseMs, state.replaySpeed);
       const remaining = Math.max(16, Math.round(newFullDelay * (1 - progress)));
-
-      scheduleNext(sessionToken, remaining, {
-        isFinishHold: scheduledIsFinishHold,
-        step: scheduledStep
-      });
+      scheduleNext(sessionToken, remaining, scheduledBaseMs);
     }
 
     return state.replaySpeed;

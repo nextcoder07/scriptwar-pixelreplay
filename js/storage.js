@@ -54,59 +54,32 @@ function isValidTransaction(tx) {
   );
 }
 
+function applyAndVerify(board, tx) {
+  for (const change of tx.changes) {
+    if (board[change.index] !== change.before) return false;
+    board[change.index] = change.after;
+  }
+  return true;
+}
+
 export function validateStoredSnapshot(data) {
-  if (!data || typeof data !== "object" || data.version !== 1) {
-    return false;
-  }
+  if (!data || typeof data !== "object" || data.version !== 1) return false;
+  if (!Array.isArray(data.board) || data.board.length !== CELL_COUNT || !data.board.every(isValidCellColor)) return false;
+  if (!Array.isArray(data.undoStack) || !data.undoStack.every(isValidTransaction)) return false;
+  if (!Array.isArray(data.redoStack) || !data.redoStack.every(isValidTransaction)) return false;
+  if (normalizeHexColor(data.activeColor) === null) return false;
+  if (!VALID_TOOLS.includes(data.activeTool)) return false;
+  if (!VALID_SPEEDS.includes(data.replaySpeed)) return false;
 
-  if (!Array.isArray(data.board) || data.board.length !== CELL_COUNT || !data.board.every(isValidCellColor)) {
-    return false;
-  }
-
-  if (!Array.isArray(data.undoStack) || !data.undoStack.every(isValidTransaction)) {
-    return false;
-  }
-
-  if (!Array.isArray(data.redoStack) || !data.redoStack.every(isValidTransaction)) {
-    return false;
-  }
-
-  // Reconstruct the expected board from undoStack and verify exact match
+  // Replay undoStack from blank board, confirm exact match, then verify redoStack (LIFO)
   const simulated = Array(CELL_COUNT).fill(null);
   for (const tx of data.undoStack) {
-    for (const change of tx.changes) {
-      if (simulated[change.index] !== change.before) {
-        return false;
-      }
-      simulated[change.index] = change.after;
-    }
+    if (!applyAndVerify(simulated, tx)) return false;
   }
-  for (let i = 0; i < CELL_COUNT; i++) {
-    if (simulated[i] !== data.board[i]) {
-      return false;
-    }
-  }
+  if (simulated.some((cell, i) => cell !== data.board[i])) return false;
 
-  // Verify redoStack applies cleanly on top of the current board (LIFO order)
   for (let i = data.redoStack.length - 1; i >= 0; i--) {
-    for (const change of data.redoStack[i].changes) {
-      if (simulated[change.index] !== change.before) {
-        return false;
-      }
-      simulated[change.index] = change.after;
-    }
-  }
-
-  if (normalizeHexColor(data.activeColor) === null) {
-    return false;
-  }
-
-  if (!VALID_TOOLS.includes(data.activeTool)) {
-    return false;
-  }
-
-  if (!VALID_SPEEDS.includes(data.replaySpeed)) {
-    return false;
+    if (!applyAndVerify(simulated, data.redoStack[i])) return false;
   }
 
   return true;

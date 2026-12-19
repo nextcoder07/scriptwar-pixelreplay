@@ -109,20 +109,10 @@ export function applyCellToStroke(board, stroke, index, targetColor) {
 export function finalizeStroke(stroke) {
   if (!stroke) return null;
 
-  const changes = [];
-  for (const entry of stroke.changesMap.values()) {
-    if (entry.before !== entry.after) {
-      changes.push({
-        index: entry.index,
-        before: entry.before,
-        after: entry.after
-      });
-    }
-  }
-
-  if (changes.length === 0) {
-    return null;
-  }
+  const changes = Array.from(stroke.changesMap.values()).filter(
+    (entry) => entry.before !== entry.after
+  );
+  if (changes.length === 0) return null;
 
   return {
     id: stroke.id,
@@ -134,18 +124,14 @@ export function finalizeStroke(stroke) {
 }
 
 /**
- * Optional Paint Bucket (Flood Fill) using iterative 4-connected BFS.
- * Commits all filled pixels as a single undoable/redoable/replayable transaction.
+ * Paint Bucket (Flood Fill) using iterative 4-connected BFS.
+ * Commits the whole region as one undoable/redoable/replayable transaction.
  */
 export function applyFloodFill(board, startIndex, targetColor) {
-  if (startIndex < 0 || startIndex >= CELL_COUNT) {
-    return null;
-  }
+  if (startIndex < 0 || startIndex >= CELL_COUNT) return null;
 
   const sourceColor = board[startIndex];
-  if (sourceColor === targetColor) {
-    return null;
-  }
+  if (sourceColor === targetColor) return null;
 
   const queue = [startIndex];
   const visited = new Set([startIndex]);
@@ -153,18 +139,11 @@ export function applyFloodFill(board, startIndex, targetColor) {
 
   while (queue.length > 0) {
     const idx = queue.shift();
-    if (board[idx] !== sourceColor) continue;
-
-    changes.push({
-      index: idx,
-      before: sourceColor,
-      after: targetColor
-    });
+    changes.push({ index: idx, before: sourceColor, after: targetColor });
     board[idx] = targetColor;
 
     const row = Math.floor(idx / GRID_SIZE);
     const col = idx % GRID_SIZE;
-
     const neighbors = [];
     if (row > 0) neighbors.push(idx - GRID_SIZE);
     if (row < GRID_SIZE - 1) neighbors.push(idx + GRID_SIZE);
@@ -177,10 +156,6 @@ export function applyFloodFill(board, startIndex, targetColor) {
         queue.push(next);
       }
     }
-  }
-
-  if (changes.length === 0) {
-    return null;
   }
 
   return {

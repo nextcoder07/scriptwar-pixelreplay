@@ -308,13 +308,13 @@ export function applyCellToStroke(board, stroke, index, targetColor) {
 
 Replay reads directly from a **snapshot of `state.undoStack`** (`buildReplaySteps([...state.undoStack])`) — **no** redundant shadow log is maintained. Because Undo pops from `undoStack`, Redo pushes back, and any new edit clears `redoStack`, `undoStack` always equals the exact chronological sequence of currently applied transactions (and never contains abandoned redo branches). `start()` in `js/replay.js` clears only the **visual** DOM grid, so `state.board` and editing history are never mutated during playback.
 
-- **Changing speed while a replay is running (`1×`, `2×`, `4×`):** `updateSpeed(nextSpeed)` computes the fraction of time already elapsed on the pending timeout (`elapsed / scheduledDelay`), recalculates the full target delay for that exact pending step (preserving `FINISH_HOLD_MS` if it is on the final hold rather than swapping in a normal step delay), and reschedules only the **remaining** duration.
+- **Changing speed while a replay is running (`1×`, `2×`, `4×`):** `updateSpeed(nextSpeed)` computes the fraction of time already elapsed on the pending timeout (`elapsed / scheduledDelay`), scales that exact step's `scheduledBaseMs` (`start`, `cell`, `fill`, or `hold`) to the new speed, and reschedules only the **remaining** duration.
 - **Hitting Clear Board while a replay is running:** `handleClearBoard()` in `js/app.js` calls `replayController.stop({ restoreBoard: false, silent: true })` **first**. That increments `sessionToken` and clears `timerId`, so any in-flight callback sees `activeToken !== sessionToken` and immediately returns without painting stale pixels. It then cancels any active pointer, runs `clearAllHistory(state)`, re-renders the blank grid, and updates `localStorage`.
 
 **Relevant Code (`js/replay.js` & `js/app.js`)**
 
 ```js
-// js/replay.js — live speed change preserves elapsed progress & finish-hold delay
+// js/replay.js — live speed change preserves elapsed progress & pending step base delay
 function updateSpeed(nextSpeed) {
   if (!VALID_SPEEDS.includes(nextSpeed)) {
     return state.replaySpeed;
@@ -325,17 +325,9 @@ function updateSpeed(nextSpeed) {
   if (state.isReplaying && timerId !== null) {
     const elapsed = Math.max(0, performance.now() - scheduledAt);
     const progress = scheduledDelay > 0 ? Math.min(1, elapsed / scheduledDelay) : 0;
-    const newFullDelay = scheduledIsFinishHold
-      ? getFinishHoldMs(state.replaySpeed)
-      : scheduledStep
-        ? getStepDelayMs(scheduledStep, state.replaySpeed)
-        : Math.max(40, Math.round(120 / state.replaySpeed));
+    const newFullDelay = scaleDelay(scheduledBaseMs, state.replaySpeed);
     const remaining = Math.max(16, Math.round(newFullDelay * (1 - progress)));
-
-    scheduleNext(sessionToken, remaining, {
-      isFinishHold: scheduledIsFinishHold,
-      step: scheduledStep
-    });
+    scheduleNext(sessionToken, remaining, scheduledBaseMs);
   }
 
   return state.replaySpeed;
@@ -352,8 +344,7 @@ function stop({ restoreBoard = true, silent = false } = {}) {
   stepIndex = 0;
   scheduledAt = 0;
   scheduledDelay = 0;
-  scheduledIsFinishHold = false;
-  scheduledStep = null;
+  scheduledBaseMs = BASE_DELAY_MS.start;
   state.isReplaying = false;
   state.replayProgress = { active: false, step: 0, total: 0 };
 
