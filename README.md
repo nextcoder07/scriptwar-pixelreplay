@@ -423,3 +423,11 @@ function handleClearBoard() {
   renderAll(dom, swatchButtons, state);
 }
 ```
+
+---
+
+<div align="center">
+
+<sub>Built with pure Vanilla HTML, CSS &amp; JavaScript — <b>by nextcoder07</b></sub>
+
+</div>
