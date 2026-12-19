@@ -205,7 +205,7 @@ Then open **`http://127.0.0.1:4174`** in your browser.
 
 - `node --check` passed on all 9 JavaScript modules.
 - All ES module import/export bindings matched across all 9 files.
-- All 32 DOM element IDs queried in `js/ui.js` exist in `index.html`.
+- All 34 DOM element IDs queried in `js/ui.js` exist in `index.html`.
 - Zero disallowed patterns (`innerHTML`, `document.write`, `eval(`, external URLs/CDNs).
 - Unit assertions passed for 256-cell board init, drag deduplication (revisiting cell `12` twice preserves original `before: "#0000ff"`), no-op stroke filtering, Undo/Redo branch clearing, eraser replay, Flood Fill single-transaction BFS, `1×`/`2×`/`4×` delay scaling, storage schema validation, and Clear Board reset.
 

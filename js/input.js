@@ -7,28 +7,17 @@
 
 import { getLineIndices } from "./painting.js";
 
-function getCellIndexFromEvent(event, gridElement) {
-  const target = event.target?.closest?.(".pixel-cell");
-  if (target && gridElement.contains(target)) {
-    const idx = Number(target.dataset.index);
-    return Number.isInteger(idx) ? idx : null;
-  }
-  return null;
-}
-
-function getCellIndexFromPoint(clientX, clientY, gridElement) {
-  const el = document.elementFromPoint(clientX, clientY);
-  const cell = el?.closest?.(".pixel-cell");
-  if (cell && gridElement.contains(cell)) {
-    const idx = Number(cell.dataset.index);
-    return Number.isInteger(idx) ? idx : null;
-  }
-  return null;
+function getCellIndex(element, gridElement) {
+  const cell = element?.closest?.(".pixel-cell");
+  if (!cell || !gridElement.contains(cell)) return null;
+  const idx = Number(cell.dataset.index);
+  return Number.isInteger(idx) ? idx : null;
 }
 
 export function attachGridPointerController({
   gridElement,
   canEdit,
+  getActiveTool,
   onStrokeStart,
   onStrokeMove,
   onStrokeEnd,
@@ -39,34 +28,31 @@ export function attachGridPointerController({
   let lastCellIndex = null;
 
   function resolveIndex(event) {
-    return event.pointerType === "mouse"
-      ? getCellIndexFromEvent(event, gridElement)
-      : getCellIndexFromPoint(event.clientX, event.clientY, gridElement);
+    const target =
+      event.pointerType === "mouse"
+        ? event.target
+        : document.elementFromPoint(event.clientX, event.clientY);
+    return getCellIndex(target, gridElement);
   }
 
   function handlePointerDown(event) {
-    if (activePointerId !== null) {
-      return;
-    }
-
-    if (event.button !== 0 && event.pointerType === "mouse") {
-      return;
-    }
+    if (activePointerId !== null) return;
+    if (event.button !== 0 && event.pointerType === "mouse") return;
 
     if (!canEdit()) {
       event.preventDefault();
       return;
     }
 
-    const index = getCellIndexFromEvent(event, gridElement);
+    const index = getCellIndex(event.target, gridElement);
     if (index === null) return;
 
     event.preventDefault();
     activePointerId = event.pointerId;
     lastCellIndex = index;
+    onHoverCell(index);
 
-    const tool = onHoverCell(index, { returnTool: true });
-    if (tool === "fill") {
+    if (getActiveTool() === "fill") {
       activePointerId = null;
       lastCellIndex = null;
       onFillClick(index);
@@ -85,9 +71,7 @@ export function attachGridPointerController({
       return;
     }
 
-    if (event.pointerId !== activePointerId) {
-      return;
-    }
+    if (event.pointerId !== activePointerId) return;
 
     if (!canEdit()) {
       finishActiveStroke();
@@ -100,6 +84,8 @@ export function attachGridPointerController({
       lastCellIndex = null;
       return;
     }
+
+    if (idx === lastCellIndex) return;
 
     const line = getLineIndices(lastCellIndex, idx);
     for (const cellIdx of line) {

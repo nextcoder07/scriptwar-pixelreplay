@@ -167,6 +167,7 @@ function handleClearBoard() {
   if (state.storageAvailable) {
     const clearRes = clearStoredState();
     if (!clearRes.ok) {
+      state.saveStatus = "error";
       state.storageError = `Clear storage warning: ${clearRes.error}`;
     } else {
       persist();
@@ -228,6 +229,7 @@ function setActiveColor(hex) {
 const pointerController = attachGridPointerController({
   gridElement: dom.gridElement,
   canEdit: () => !state.isReplaying,
+  getActiveTool: () => state.activeTool,
   onStrokeStart(index) {
     const targetColor = getTargetColor(state.activeTool, state.activeColor);
     state.isDrawing = true;
@@ -275,12 +277,8 @@ const pointerController = attachGridPointerController({
     );
     renderAll(dom, swatchButtons, state);
   },
-  onHoverCell(index, options) {
+  onHoverCell(index) {
     renderHoverCoords(dom, index);
-    if (options?.returnTool) {
-      return state.activeTool;
-    }
-    return undefined;
   }
 });
 
