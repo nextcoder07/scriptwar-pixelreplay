@@ -1,7 +1,11 @@
 /**
  * Event-delegated pointer input controller for the 16×16 pixel grid.
- * Attaches listeners to the parent container + window (zero per-cell listeners).
+ * Uses one pointermove listener on document (no duplicate touch/pen processing),
+ * interpolates fast drags across intermediate cells, and ends strokes reliably
+ * even when released outside the grid.
  */
+
+import { getLineIndices } from "./painting.js";
 
 function getCellIndexFromEvent(event, gridElement) {
   const target = event.target?.closest?.(".pixel-cell");
@@ -12,10 +16,6 @@ function getCellIndexFromEvent(event, gridElement) {
   return null;
 }
 
-/**
- * Uses elementFromPoint as a smooth drag fallback for touch pointers that
- * do not automatically retarget pointermove events to newly entered cells.
- */
 function getCellIndexFromPoint(clientX, clientY, gridElement) {
   const el = document.elementFromPoint(clientX, clientY);
   const cell = el?.closest?.(".pixel-cell");
@@ -36,9 +36,15 @@ export function attachGridPointerController({
   onHoverCell
 }) {
   let activePointerId = null;
+  let lastCellIndex = null;
+
+  function resolveIndex(event) {
+    return event.pointerType === "mouse"
+      ? getCellIndexFromEvent(event, gridElement)
+      : getCellIndexFromPoint(event.clientX, event.clientY, gridElement);
+  }
 
   function handlePointerDown(event) {
-    // Only primary mouse button or touch/pen contact; ignore secondary pointers mid-stroke
     if (activePointerId !== null) {
       return;
     }
@@ -57,10 +63,12 @@ export function attachGridPointerController({
 
     event.preventDefault();
     activePointerId = event.pointerId;
+    lastCellIndex = index;
 
     const tool = onHoverCell(index, { returnTool: true });
     if (tool === "fill") {
       activePointerId = null;
+      lastCellIndex = null;
       onFillClick(index);
       return;
     }
@@ -68,35 +76,36 @@ export function attachGridPointerController({
     onStrokeStart(index);
   }
 
+  // Single pointermove listener handles both hover readouts and active drags
   function handlePointerMove(event) {
-    // Hover coordinate readout works even while not drawing
-    const hoveredIdx =
-      event.pointerType === "mouse"
-        ? getCellIndexFromEvent(event, gridElement)
-        : getCellIndexFromPoint(event.clientX, event.clientY, gridElement);
+    const idx = resolveIndex(event);
 
-    if (hoveredIdx !== null) {
-      onHoverCell(hoveredIdx);
+    if (activePointerId === null) {
+      onHoverCell(idx);
+      return;
     }
 
-    if (activePointerId === null || event.pointerId !== activePointerId) {
+    if (event.pointerId !== activePointerId) {
       return;
     }
 
     if (!canEdit()) {
-      activePointerId = null;
-      onStrokeEnd();
+      finishActiveStroke();
       return;
     }
 
-    const idx =
-      event.pointerType === "mouse"
-        ? getCellIndexFromEvent(event, gridElement)
-        : getCellIndexFromPoint(event.clientX, event.clientY, gridElement);
-
-    if (idx !== null) {
-      onStrokeMove(idx);
+    onHoverCell(idx);
+    if (idx === null) {
+      // Break interpolation segment while outside the grid so re-entering doesn't draw a stray chord
+      lastCellIndex = null;
+      return;
     }
+
+    const line = getLineIndices(lastCellIndex, idx);
+    for (const cellIdx of line) {
+      onStrokeMove(cellIdx);
+    }
+    lastCellIndex = idx;
   }
 
   function finishActiveStroke(event) {
@@ -105,29 +114,17 @@ export function attachGridPointerController({
       return;
     }
     activePointerId = null;
+    lastCellIndex = null;
     onStrokeEnd();
-  }
-
-  function handlePointerLeave() {
-    onHoverCell(null);
   }
 
   function handleDragStart(event) {
     event.preventDefault();
   }
 
-  // Event delegation on parent grid + global pointerup/cancel/blur safety
   gridElement.addEventListener("pointerdown", handlePointerDown);
-  gridElement.addEventListener("pointermove", handlePointerMove);
-  gridElement.addEventListener("pointerleave", handlePointerLeave);
   gridElement.addEventListener("dragstart", handleDragStart);
-
-  // Listen globally so releasing the pointer outside the grid ALWAYS stops drawing cleanly
-  window.addEventListener("pointermove", (event) => {
-    if (activePointerId !== null && event.pointerId === activePointerId && event.pointerType !== "mouse") {
-      handlePointerMove(event);
-    }
-  });
+  document.addEventListener("pointermove", handlePointerMove);
   window.addEventListener("pointerup", finishActiveStroke);
   window.addEventListener("pointercancel", finishActiveStroke);
   window.addEventListener("blur", () => finishActiveStroke());
@@ -135,6 +132,7 @@ export function attachGridPointerController({
   return {
     cancelActivePointer() {
       activePointerId = null;
+      lastCellIndex = null;
     }
   };
 }

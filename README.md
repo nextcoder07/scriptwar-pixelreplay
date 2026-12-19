@@ -58,7 +58,7 @@ The DOM is strictly a visual projection of a single authoritative JavaScript sta
     <tr>
       <td><b>Click &amp; Drag Painting</b></td>
       <td><code>CORE</code></td>
-      <td>Smooth Pointer Events painting (mouse &amp; touch fallback via <code>elementFromPoint</code>) with clean release handling outside the grid.</td>
+      <td>Single <code>document</code> <code>pointermove</code> listener with Bresenham line interpolation (no skipped pixels on fast drags), touch fallback, locked stroke tool/color, and clean release outside the grid.</td>
     </tr>
     <tr>
       <td><b>Palette, Picker &amp; Eraser</b></td>
@@ -78,7 +78,7 @@ The DOM is strictly a visual projection of a single authoritative JavaScript sta
     <tr>
       <td><b>Clear Board &amp; Persistence</b></td>
       <td><code>CORE</code></td>
-      <td>Auto-saves board, Undo/Redo stacks, synchronized <code>replayLog</code>, and settings to <code>localStorage</code> with schema validation.</td>
+      <td>Auto-saves board, Undo/Redo stacks, and settings to <code>localStorage</code> with full board-vs-history consistency validation.</td>
     </tr>
     <tr>
       <td><b>Flood Fill (Paint Bucket)</b></td>
@@ -99,14 +99,14 @@ The DOM is strictly a visual projection of a single authoritative JavaScript sta
 
 ```mermaid
 flowchart LR
-  P["Pointer Events<br/>(Event Delegation on #pixel-grid)"] --> S["Active Stroke<br/>(Map: index → before/after)"]
+  P["Pointer Events<br/>(Delegated down + single move)"] --> L["getLineIndices()<br/>(Bresenham interpolation)"]
+  L --> S["Active Stroke<br/>(Map: index → before/after)"]
   S -- "pointerup / cancel / blur" --> F["finalizeStroke()<br/>Filters no-ops (before === after)"]
   F --> H["recordTransaction()"]
   H --> U["undoStack.push(tx)"]
   H --> R["redoStack = []"]
-  H --> L["replayLog.push(tx)"]
-  L --> RP["createReplayController()<br/>1× / 2× / 4× + sessionToken"]
-  U & R & L --> ST[("localStorage<br/>pixel-replay-studio-v1")]
+  U -- "snapshot [...undoStack]" --> RP["createReplayController()<br/>1× / 2× / 4× + sessionToken"]
+  U & R --> ST[("localStorage<br/>pixel-replay-studio-v1")]
 ```
 
 ---
@@ -133,13 +133,15 @@ Every completed brush drag, eraser drag, or flood fill is stored as one transact
 
 ### Synchronization Rules
 
-| Action | `undoStack` | `redoStack` | `replayLog` | `state.board` |
-| :--- | :--- | :--- | :--- | :--- |
-| New stroke / fill | `push(tx)` | Cleared (`[]`) | `push(tx)` | Updated with `after` |
-| Undo (`Ctrl+Z`) | `pop() → tx` | `push(tx)` | `pop()` | Restored to `before` |
-| Redo (`Ctrl+Y`) | `push(tx)` | `pop() → tx` | `push(tx)` | Reapplied to `after` |
-| Replay | Unchanged | Unchanged | Read-only snapshot | Unchanged (visual grid only) |
-| Clear Board | `[]` | `[]` | `[]` | Reset to 256 `null`s |
+| Action | `undoStack` (also Replay source) | `redoStack` | `state.board` |
+| :--- | :--- | :--- | :--- |
+| New stroke / fill | `push(tx)` | Cleared (`[]`) | Updated with `after` |
+| Undo (`Ctrl+Z`) | `pop() → tx` | `push(tx)` | Restored to `before` |
+| Redo (`Ctrl+Y`) | `push(tx)` | `pop() → tx` | Reapplied to `after` |
+| Replay | Read-only snapshot (`[...undoStack]`) | Unchanged | Unchanged (visual grid only) |
+| Clear Board | `[]` | `[]` | Reset to 256 `null`s |
+
+Because `undoStack` already stores the exact currently applied transactions in chronological order (never including abandoned redo branches), replay reads a snapshot of `state.undoStack` directly — no redundant shadow log required.
 
 ### Replay Speeds & Cancellation
 - **Stroke cells:** `140 ms / speed` (`140 ms` at `1×`, `70 ms` at `2×`, `35 ms` at `4×`).
@@ -168,11 +170,11 @@ scriptwar-pixelreplay/
 │   ├── app.js          # App bootstrap, event wiring, shortcuts & persistence coordination
 │   ├── state.js        # Single authoritative state object, palette & helper utilities
 │   ├── grid.js         # 256-cell DOM builder, targeted rendering & optional PNG export
-│   ├── input.js        # Event-delegated pointer tracking & outside-grid release safety
-│   ├── painting.js     # Stroke Map deduplication, no-op filtering & BFS Flood Fill
-│   ├── history.js      # Branching Undo/Redo stacks synchronized with replayLog
-│   ├── replay.js       # Cancellable Time-Lapse Replay controller (1× / 2× / 4× live speed)
-│   ├── storage.js      # Schema-validated localStorage load/save/clear
+│   ├── input.js        # Delegated pointerdown + single document pointermove, interpolation & release safety
+│   ├── painting.js     # Bresenham line helper, stroke Map deduplication, no-op filtering & BFS Flood Fill
+│   ├── history.js      # Branching Undo/Redo stacks (undoStack doubles as replay timeline)
+│   ├── replay.js       # Cancellable Time-Lapse Replay from undoStack snapshot (1× / 2× / 4× live speed)
+│   ├── storage.js      # Schema + board/history consistency validation for localStorage
 │   └── ui.js           # Safe DOM rendering (createElement + textContent only)
 ├── assets/
 │   └── screenshots/    # Optional screenshots folder
@@ -304,15 +306,15 @@ export function applyCellToStroke(board, stroke, index, targetColor) {
 
 **Explanation**
 
-Replay reads from a **separate chronological timeline array**, `state.replayLog`, **not** directly from `state.undoStack`. Every history mutation keeps `state.replayLog` synchronized with the currently applied artwork (`recordTransaction` pushes to it, `undoTransaction` pops from it, `redoTransaction` pushes back, and `clearAllHistory` resets it). `start()` in `js/replay.js` snapshots `replayLog` into flat playback steps (`buildReplaySteps`) and clears only the **visual** DOM grid — `state.board` and history stacks are never mutated during replay.
+Replay reads directly from a **snapshot of `state.undoStack`** (`buildReplaySteps([...state.undoStack])`) — **no** redundant shadow log is maintained. Because Undo pops from `undoStack`, Redo pushes back, and any new edit clears `redoStack`, `undoStack` always equals the exact chronological sequence of currently applied transactions (and never contains abandoned redo branches). `start()` in `js/replay.js` clears only the **visual** DOM grid, so `state.board` and editing history are never mutated during playback.
 
-- **Changing speed while a replay is running (`1×`, `2×`, `4×`):** `updateSpeed(nextSpeed)` updates `state.replaySpeed`, clears the currently scheduled timeout (`window.clearTimeout(timerId)`), and immediately reschedules the next step using the new delay (`getStepDelayMs(currentStep, state.replaySpeed)`) — without restarting playback or losing progress.
+- **Changing speed while a replay is running (`1×`, `2×`, `4×`):** `updateSpeed(nextSpeed)` computes the fraction of time already elapsed on the pending timeout (`elapsed / scheduledDelay`), recalculates the full target delay for that exact pending step (preserving `FINISH_HOLD_MS` if it is on the final hold rather than swapping in a normal step delay), and reschedules only the **remaining** duration.
 - **Hitting Clear Board while a replay is running:** `handleClearBoard()` in `js/app.js` calls `replayController.stop({ restoreBoard: false, silent: true })` **first**. That increments `sessionToken` and clears `timerId`, so any in-flight callback sees `activeToken !== sessionToken` and immediately returns without painting stale pixels. It then cancels any active pointer, runs `clearAllHistory(state)`, re-renders the blank grid, and updates `localStorage`.
 
 **Relevant Code (`js/replay.js` & `js/app.js`)**
 
 ```js
-// js/replay.js — live speed change mid-replay
+// js/replay.js — live speed change preserves elapsed progress & finish-hold delay
 function updateSpeed(nextSpeed) {
   if (!VALID_SPEEDS.includes(nextSpeed)) {
     return state.replaySpeed;
@@ -321,8 +323,19 @@ function updateSpeed(nextSpeed) {
   state.replaySpeed = nextSpeed;
 
   if (state.isReplaying && timerId !== null) {
-    const currentStep = steps[Math.max(0, stepIndex - 1)];
-    scheduleNext(sessionToken, getStepDelayMs(currentStep, state.replaySpeed));
+    const elapsed = Math.max(0, performance.now() - scheduledAt);
+    const progress = scheduledDelay > 0 ? Math.min(1, elapsed / scheduledDelay) : 0;
+    const newFullDelay = scheduledIsFinishHold
+      ? getFinishHoldMs(state.replaySpeed)
+      : scheduledStep
+        ? getStepDelayMs(scheduledStep, state.replaySpeed)
+        : Math.max(40, Math.round(120 / state.replaySpeed));
+    const remaining = Math.max(16, Math.round(newFullDelay * (1 - progress)));
+
+    scheduleNext(sessionToken, remaining, {
+      isFinishHold: scheduledIsFinishHold,
+      step: scheduledStep
+    });
   }
 
   return state.replaySpeed;
@@ -337,6 +350,10 @@ function stop({ restoreBoard = true, silent = false } = {}) {
   prevFlashIndex = null;
   steps = [];
   stepIndex = 0;
+  scheduledAt = 0;
+  scheduledDelay = 0;
+  scheduledIsFinishHold = false;
+  scheduledStep = null;
   state.isReplaying = false;
   state.replayProgress = { active: false, step: 0, total: 0 };
 

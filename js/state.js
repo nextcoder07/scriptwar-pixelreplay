@@ -34,9 +34,8 @@ export const state = {
   activeTool: "brush", // "brush" | "eraser" | "fill"
   showGridlines: true,
 
-  undoStack: [], // Applied stroke/fill transactions
+  undoStack: [], // Applied transactions in chronological order (also used for replay)
   redoStack: [], // Undone transactions
-  replayLog: [], // Chronological active timeline synchronized with applied history
 
   isDrawing: false,
   isReplaying: false,

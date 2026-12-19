@@ -1,13 +1,14 @@
 /**
- * Branching Undo/Redo history engine synchronized with the active replayLog.
- * Every new edit after Undo clears the abandoned Redo branch.
+ * Branching Undo/Redo history engine.
+ * `undoStack` holds all currently applied transactions in chronological order,
+ * serving both Undo and Time-Lapse Replay without a redundant shadow log.
  */
 
 import { createEmptyBoard } from "./state.js";
 
 /**
- * Applies a newly committed transaction to undoStack and replayLog,
- * clearing redoStack to start a fresh history branch.
+ * Applies a newly committed transaction to undoStack and clears redoStack
+ * to start a fresh history branch.
  */
 export function recordTransaction(state, transaction) {
   if (!transaction || !Array.isArray(transaction.changes) || transaction.changes.length === 0) {
@@ -15,14 +16,13 @@ export function recordTransaction(state, transaction) {
   }
 
   state.undoStack.push(transaction);
-  state.redoStack = []; // Discard abandoned redo branch on new edit
-  state.replayLog.push(transaction);
+  state.redoStack = [];
   return true;
 }
 
 /**
  * Reverses the latest applied transaction, restores `before` values onto
- * state.board, moves it to redoStack, and pops it from replayLog.
+ * state.board, and moves it to redoStack.
  */
 export function undoTransaction(state) {
   if (state.undoStack.length === 0) {
@@ -37,17 +37,12 @@ export function undoTransaction(state) {
     state.board[change.index] = change.before;
   }
 
-  // Keep the chronological replay timeline strictly synchronized with applied edits
-  if (state.replayLog.length > 0) {
-    state.replayLog.pop();
-  }
-
   return transaction;
 }
 
 /**
  * Reapplies the latest undone transaction, restores `after` values onto
- * state.board, moves it back to undoStack, and appends it to replayLog.
+ * state.board, and moves it back to undoStack.
  */
 export function redoTransaction(state) {
   if (state.redoStack.length === 0) {
@@ -62,18 +57,16 @@ export function redoTransaction(state) {
     state.board[change.index] = change.after;
   }
 
-  state.replayLog.push(transaction);
   return transaction;
 }
 
 /**
- * Resets board, history stacks, active replay timeline, and drawing state.
+ * Resets board, history stacks, and active drawing state.
  */
 export function clearAllHistory(state) {
   state.board = createEmptyBoard();
   state.undoStack = [];
   state.redoStack = [];
-  state.replayLog = [];
   state.currentStroke = null;
   state.isDrawing = false;
 }

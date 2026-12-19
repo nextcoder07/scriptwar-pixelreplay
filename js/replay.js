@@ -1,7 +1,7 @@
 /**
  * Time-Lapse Replay engine for PIXEL_REPLAY.
- * Reads strictly from the active chronological `replayLog` (never `undoStack`)
- * and never mutates `state.board` or editing history.
+ * Reads a snapshot of `state.undoStack` (already the exact chronological
+ * applied history) and never mutates `state.board` or editing history.
  */
 
 import { clearVisualGrid, renderBoard, renderCell, setFlashCell } from "./grid.js";
@@ -12,14 +12,14 @@ const BASE_FILL_STEP_MS = 240;
 const FINISH_HOLD_MS = 260;
 
 /**
- * Flattens active replayLog transactions into ordered playback steps.
+ * Flattens applied transactions into ordered playback steps.
  * Strokes animate cell-by-cell; flood-fills animate as one burst step.
  */
-export function buildReplaySteps(replayLog) {
-  if (!Array.isArray(replayLog)) return [];
+export function buildReplaySteps(transactions) {
+  if (!Array.isArray(transactions)) return [];
   const steps = [];
 
-  for (const tx of replayLog) {
+  for (const tx of transactions) {
     if (!tx || !Array.isArray(tx.changes) || tx.changes.length === 0) continue;
 
     if (tx.type === "fill") {
@@ -49,6 +49,11 @@ export function getStepDelayMs(step, speed) {
   return Math.max(16, Math.round(base / safeSpeed));
 }
 
+function getFinishHoldMs(speed) {
+  const safeSpeed = VALID_SPEEDS.includes(speed) ? speed : 1;
+  return Math.max(16, Math.round(FINISH_HOLD_MS / safeSpeed));
+}
+
 /**
  * Creates a cancellable replay controller using a monotonically incrementing
  * sessionToken so stale timers can never draw after Stop or Clear Board.
@@ -60,6 +65,12 @@ export function createReplayController({ state, cells, onProgress, onComplete, o
   let stepIndex = 0;
   let prevFlashIndex = null;
 
+  // Timer metadata so live speed changes preserve remaining duration and finish-hold mode
+  let scheduledAt = 0;
+  let scheduledDelay = 0;
+  let scheduledIsFinishHold = false;
+  let scheduledStep = null;
+
   function clearScheduledTimer() {
     if (timerId !== null) {
       window.clearTimeout(timerId);
@@ -67,14 +78,19 @@ export function createReplayController({ state, cells, onProgress, onComplete, o
     }
   }
 
-  function scheduleNext(activeToken, delayMs) {
+  function scheduleNext(activeToken, delayMs, { isFinishHold = false, step = null } = {}) {
     clearScheduledTimer();
+    scheduledAt = performance.now();
+    scheduledDelay = Math.max(16, delayMs);
+    scheduledIsFinishHold = isFinishHold;
+    scheduledStep = step;
+
     timerId = window.setTimeout(() => {
       if (activeToken !== sessionToken || !state.isReplaying) {
-        return; // Stale callback safely ignored
+        return;
       }
       runNextStep(activeToken);
-    }, delayMs);
+    }, scheduledDelay);
   }
 
   function runNextStep(activeToken) {
@@ -115,21 +131,22 @@ export function createReplayController({ state, cells, onProgress, onComplete, o
     };
     onProgress(state.replayProgress);
 
-    const delay =
-      stepIndex >= steps.length
-        ? Math.round(FINISH_HOLD_MS / state.replaySpeed)
-        : getStepDelayMs(step, state.replaySpeed);
-
-    scheduleNext(activeToken, delay);
+    if (stepIndex >= steps.length) {
+      scheduleNext(activeToken, getFinishHoldMs(state.replaySpeed), { isFinishHold: true });
+    } else {
+      scheduleNext(activeToken, getStepDelayMs(step, state.replaySpeed), {
+        isFinishHold: false,
+        step
+      });
+    }
   }
 
   function start() {
-    const nextSteps = buildReplaySteps(state.replayLog);
+    const nextSteps = buildReplaySteps([...state.undoStack]);
     if (nextSteps.length === 0) {
       return { ok: false, reason: "EMPTY_LOG" };
     }
 
-    // Cancel any prior run cleanly before starting
     sessionToken += 1;
     const activeToken = sessionToken;
     clearScheduledTimer();
@@ -142,19 +159,26 @@ export function createReplayController({ state, cells, onProgress, onComplete, o
 
     clearVisualGrid(cells);
     onProgress(state.replayProgress);
-    scheduleNext(activeToken, Math.max(40, Math.round(120 / state.replaySpeed)));
+    scheduleNext(activeToken, Math.max(40, Math.round(120 / state.replaySpeed)), {
+      isFinishHold: false,
+      step: null
+    });
 
     return { ok: true, total: steps.length };
   }
 
   function stop({ restoreBoard = true, silent = false } = {}) {
     const wasRunning = state.isReplaying || timerId !== null;
-    sessionToken += 1; // Immediately invalidates any pending timeout callback
+    sessionToken += 1;
     clearScheduledTimer();
     setFlashCell(cells, null, prevFlashIndex);
     prevFlashIndex = null;
     steps = [];
     stepIndex = 0;
+    scheduledAt = 0;
+    scheduledDelay = 0;
+    scheduledIsFinishHold = false;
+    scheduledStep = null;
     state.isReplaying = false;
     state.replayProgress = { active: false, step: 0, total: 0 };
 
@@ -168,8 +192,8 @@ export function createReplayController({ state, cells, onProgress, onComplete, o
   }
 
   /**
-   * Changes speed immediately, even mid-replay, by rescheduling the pending
-   * step timer with the updated delay without losing playback progress.
+   * Changes speed immediately while preserving the fraction of time already
+   * elapsed on the pending timeout (and keeping finish-hold timing intact).
    */
   function updateSpeed(nextSpeed) {
     if (!VALID_SPEEDS.includes(nextSpeed)) {
@@ -179,8 +203,19 @@ export function createReplayController({ state, cells, onProgress, onComplete, o
     state.replaySpeed = nextSpeed;
 
     if (state.isReplaying && timerId !== null) {
-      const currentStep = steps[Math.max(0, stepIndex - 1)];
-      scheduleNext(sessionToken, getStepDelayMs(currentStep, state.replaySpeed));
+      const elapsed = Math.max(0, performance.now() - scheduledAt);
+      const progress = scheduledDelay > 0 ? Math.min(1, elapsed / scheduledDelay) : 0;
+      const newFullDelay = scheduledIsFinishHold
+        ? getFinishHoldMs(state.replaySpeed)
+        : scheduledStep
+          ? getStepDelayMs(scheduledStep, state.replaySpeed)
+          : Math.max(40, Math.round(120 / state.replaySpeed));
+      const remaining = Math.max(16, Math.round(newFullDelay * (1 - progress)));
+
+      scheduleNext(sessionToken, remaining, {
+        isFinishHold: scheduledIsFinishHold,
+        step: scheduledStep
+      });
     }
 
     return state.replaySpeed;

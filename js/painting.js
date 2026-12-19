@@ -18,6 +18,44 @@ export function getTargetColor(tool, activeColor) {
 }
 
 /**
+ * Computes all cell indices along the discrete line between two grid cells
+ * (Bresenham's algorithm) so fast drags never skip pixels.
+ */
+export function getLineIndices(fromIndex, toIndex) {
+  if (fromIndex === null || fromIndex === toIndex) {
+    return [toIndex];
+  }
+
+  let x0 = fromIndex % GRID_SIZE;
+  let y0 = Math.floor(fromIndex / GRID_SIZE);
+  const x1 = toIndex % GRID_SIZE;
+  const y1 = Math.floor(toIndex / GRID_SIZE);
+
+  const dx = Math.abs(x1 - x0);
+  const dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1;
+  const sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+
+  const indices = [];
+  while (true) {
+    indices.push(y0 * GRID_SIZE + x0);
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = 2 * err;
+    if (e2 > -dy) {
+      err -= dy;
+      x0 += sx;
+    }
+    if (e2 < dx) {
+      err += dx;
+      y0 += sy;
+    }
+  }
+
+  return indices;
+}
+
+/**
  * Starts a new in-progress stroke session.
  * changesMap maps cell index -> { index, before, after }.
  */

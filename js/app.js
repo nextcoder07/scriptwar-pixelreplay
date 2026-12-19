@@ -221,7 +221,7 @@ function handleStartReplay() {
 }
 
 function setActiveTool(nextTool) {
-  if (state.isReplaying) return;
+  if (state.isReplaying || state.isDrawing) return;
   if (nextTool !== "brush" && nextTool !== "eraser" && nextTool !== "fill") return;
   state.activeTool = nextTool;
   persist();
@@ -229,7 +229,7 @@ function setActiveTool(nextTool) {
 }
 
 function setActiveColor(hex) {
-  if (state.isReplaying) return;
+  if (state.isReplaying || state.isDrawing) return;
   const normalized = normalizeHexColor(hex);
   if (!normalized) return;
   state.activeColor = normalized;
@@ -258,7 +258,8 @@ const pointerController = attachGridPointerController({
   },
   onStrokeMove(index) {
     if (!state.isDrawing || !state.currentStroke) return;
-    const targetColor = getTargetColor(state.activeTool, state.activeColor);
+    // Use the tool/color locked when this stroke began so mid-drag changes cannot mix operations
+    const targetColor = getTargetColor(state.currentStroke.tool, state.currentStroke.color);
     const step = applyCellToStroke(state.board, state.currentStroke, index, targetColor);
     if (step.changed) {
       state.saveStatus = "unsaved";
@@ -384,7 +385,7 @@ function bindUiEvents() {
       return;
     }
 
-    if (!isMod && !event.altKey && !state.isReplaying) {
+    if (!isMod && !event.altKey && !state.isReplaying && !state.isDrawing) {
       if (key === "b") setActiveTool("brush");
       if (key === "e") setActiveTool("eraser");
       if (key === "g") setActiveTool("fill");
@@ -411,16 +412,15 @@ function init() {
       state.board = loaded.data.board;
       state.undoStack = loaded.data.undoStack;
       state.redoStack = loaded.data.redoStack;
-      state.replayLog = loaded.data.replayLog;
       state.activeColor = loaded.data.activeColor;
       state.activeTool = loaded.data.activeTool;
       state.replaySpeed = loaded.data.replaySpeed;
       state.showGridlines = loaded.data.showGridlines !== false;
 
-      if (state.replayLog.length > 0) {
+      if (state.undoStack.length > 0) {
         setFeedback(
           "ARTWORK RESTORED",
-          `Loaded ${state.replayLog.length} saved ${state.replayLog.length === 1 ? "stroke" : "strokes"} from localStorage.`,
+          `Loaded ${state.undoStack.length} saved ${state.undoStack.length === 1 ? "stroke" : "strokes"} from localStorage.`,
           "info"
         );
       }

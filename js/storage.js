@@ -1,13 +1,13 @@
 /**
  * Validated localStorage persistence for PIXEL_REPLAY.
- * Saves board, undo/redo stacks, synchronized replayLog, and editor settings.
+ * Saves board, undo/redo stacks (undoStack doubles as replay timeline),
+ * and editor settings. Rejects snapshots whose board disagrees with history.
  */
 
 import {
   CELL_COUNT,
   VALID_SPEEDS,
   VALID_TOOLS,
-  createEmptyBoard,
   normalizeHexColor
 } from "./state.js";
 
@@ -71,13 +71,30 @@ export function validateStoredSnapshot(data) {
     return false;
   }
 
-  if (!Array.isArray(data.replayLog) || !data.replayLog.every(isValidTransaction)) {
-    return false;
+  // Reconstruct the expected board from undoStack and verify exact match
+  const simulated = Array(CELL_COUNT).fill(null);
+  for (const tx of data.undoStack) {
+    for (const change of tx.changes) {
+      if (simulated[change.index] !== change.before) {
+        return false;
+      }
+      simulated[change.index] = change.after;
+    }
+  }
+  for (let i = 0; i < CELL_COUNT; i++) {
+    if (simulated[i] !== data.board[i]) {
+      return false;
+    }
   }
 
-  // Ensure replayLog and undoStack stay aligned in length
-  if (data.replayLog.length !== data.undoStack.length) {
-    return false;
+  // Verify redoStack applies cleanly on top of the current board (LIFO order)
+  for (let i = data.redoStack.length - 1; i >= 0; i--) {
+    for (const change of data.redoStack[i].changes) {
+      if (simulated[change.index] !== change.before) {
+        return false;
+      }
+      simulated[change.index] = change.after;
+    }
   }
 
   if (normalizeHexColor(data.activeColor) === null) {
@@ -101,7 +118,6 @@ export function saveStudioState(state) {
     board: state.board,
     undoStack: state.undoStack,
     redoStack: state.redoStack,
-    replayLog: state.replayLog,
     activeColor: state.activeColor,
     activeTool: state.activeTool,
     replaySpeed: state.replaySpeed,
@@ -168,13 +184,4 @@ export function clearStoredState() {
       error: error instanceof Error ? error.message : "Failed to clear saved studio data."
     };
   }
-}
-
-export function createBlankSnapshot() {
-  return {
-    board: createEmptyBoard(),
-    undoStack: [],
-    redoStack: [],
-    replayLog: []
-  };
 }

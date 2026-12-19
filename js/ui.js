@@ -164,7 +164,7 @@ export function renderHistoryControls(dom, state) {
 }
 
 export function renderReplayControls(dom, state) {
-  const totalTx = state.replayLog.length;
+  const totalTx = state.undoStack.length;
   dom.replayCount.textContent = `${totalTx} ${totalTx === 1 ? "STROKE" : "STROKES"}`;
 
   dom.speedButtons.forEach((btn) => {
@@ -190,7 +190,7 @@ export function renderReplayControls(dom, state) {
 
 export function renderActionLog(dom, state) {
   dom.actionLog.textContent = "";
-  const total = state.replayLog.length;
+  const total = state.undoStack.length;
   dom.timelineTotal.textContent = `${total} ACTIVE`;
 
   if (total === 0) {
@@ -204,10 +204,10 @@ export function renderActionLog(dom, state) {
     return;
   }
 
-  // Show latest 8 active transactions (newest first for readability)
+  // Show latest 8 applied transactions (newest first for readability)
   const start = Math.max(0, total - 8);
   for (let i = total - 1; i >= start; i--) {
-    const tx = state.replayLog[i];
+    const tx = state.undoStack[i];
     const item = createEl("div", "log-item");
 
     const left = createEl("div", "log-item-left");
