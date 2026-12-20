@@ -283,7 +283,7 @@ Then open **`http://127.0.0.1:4174`** in your browser.
 
 > *"When I drag across 5 cells in one go, what exact data are you pushing to undoStack? And if my mouse moves over the same cell twice during that drag, how do you make sure you don't overwrite its original color?"*
 
-**Direct answer:** A 5-cell drag pushes one single transaction object (`{ id, type, tool, color, changes }`) onto `undoStack` containing all 5 `{ index, before, after }` cell edits. A temporary `changesMap` keyed by cell index records `before` only on the first visit and updates only `after` on revisits, so a cell's original pre-stroke color is never overwritten.
+A 5-cell drag pushes one single transaction object (`{ id, type, tool, color, changes }`) onto `undoStack` containing all 5 `{ index, before, after }` cell edits. A temporary `changesMap` keyed by cell index records `before` only on the first visit and updates only `after` on revisits, so a cell's original pre-stroke color is never overwritten.
 
 **Explanation**
 
@@ -351,7 +351,7 @@ export function applyCellToStroke(board, stroke, index, targetColor) {
 
 > *"For the replay feature, are you reading from undoStack or a separate log? Show me what happens in your code if I change the speed or hit Clear Board while a replay is running."*
 
-**Direct answer:** Replay reads directly from a snapshot of `state.undoStack` (no separate log). Changing speed mid-replay rescales only the pending timer's remaining duration using the elapsed progress and the step's base delay, while hitting Clear Board calls `replayController.stop()` first to increment `sessionToken` and cancel the pending timer so stale callbacks cannot repaint cleared pixels.
+Replay reads directly from a snapshot of `state.undoStack` (no separate log). Changing speed mid-replay rescales only the pending timer's remaining duration using the elapsed progress and the step's base delay, while hitting Clear Board calls `replayController.stop()` first to increment `sessionToken` and cancel the pending timer so stale callbacks cannot repaint cleared pixels.
 
 **Explanation**
 
