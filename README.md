@@ -22,16 +22,11 @@ A zero-dependency DOM-grid pixel art studio built with pure Vanilla HTML5, CSS3,
 
 **[Overview](#overview)** &nbsp;·&nbsp;
 **[Features](#features)** &nbsp;·&nbsp;
+**[Run Locally](#run-locally--testing)** &nbsp;·&nbsp;
 **[Architecture](#architecture--data-flow)** &nbsp;·&nbsp;
 **[History & Replay](#history--replay-engine)** &nbsp;·&nbsp;
 **[Screenshots](#screenshots)** &nbsp;·&nbsp;
 **[Technical Q&A](#technical-qa)**
-
-<br>
-
-<img src="./assets/screenshots/05-replay.jpg" alt="PixelReplay actively replaying step 43 of 87 at 1x speed with editing locked and tools disabled" width="92%">
-
-<p><sub>Active Time-Lapse Replay — step <b>43 / 87</b> at <b>1×</b> speed with <code>EDIT LOCKED</code> and toolbar disabled.</sub></p>
 
 </div>
 
@@ -194,9 +189,11 @@ scriptwar-pixelreplay/
 
 ## Run Locally & Testing
 
-Serve over HTTP so browsers allow native ES module imports (`<script type="module">` is blocked on `file://` due to CORS):
+Serve the `scriptwar-pixelreplay` folder over HTTP so browsers allow native ES module imports (opening `index.html` directly via `file://` blocks `<script type="module">` due to CORS):
 
 ```bash
+cd scriptwar-pixelreplay
+
 # Option 1: Python 3
 python -m http.server 4174
 
@@ -205,6 +202,8 @@ npx serve -l 4174 .
 ```
 
 Then open **`http://127.0.0.1:4174`** in your browser.
+
+> **VS Code shortcut:** Open `index.html` with the **Live Server** extension and click **Go Live**.
 
 <details>
 <summary><b>Automated Checks Executed (Node.js)</b></summary>
